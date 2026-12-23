@@ -35,6 +35,7 @@ export function SituationPlayer({ situation, choice, onChoose, bare }: { situati
   // Déjà répondu en revenant sur l'écran : la bonne balle est en place
   useEffect(() => {
     if (choice !== null) void court.current?.play(situation.options[0], "good");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- compteur, pas un élément de la page
     return () => void run.current++;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

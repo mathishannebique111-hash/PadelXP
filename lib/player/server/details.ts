@@ -1,11 +1,11 @@
 /** Fiches joueurs, préparation d'un match, statistiques, classement du club, profil */
 import { calculatePlayerLeaderboard } from "@/lib/utils/player-leaderboard-utils";
 import { isNoteTag, type NoteTag } from "../plan";
-import { duelWith, monthRange, parisDay, peopleStats, viewMatch, type PersonTally, type Tally } from "../rules";
+import { cleanName, duelWith, monthRange, parisDay, peopleStats, viewMatch, type PersonTally, type Tally } from "../rules";
 import type { MatchCard, PlayerIdentity } from "../types";
 import { check, db, must, PlayerError } from "./context";
 import { gameByToken } from "./games";
-import { cleanName, identity, PROFILE_FIELDS } from "./people";
+import { identity, PROFILE_FIELDS } from "./people";
 import { playerIsPremium } from "./premium";
 import { matchesOf } from "./snapshot";
 
@@ -114,7 +114,8 @@ export async function clubRanking(userId: string): Promise<{ club: { name: strin
     club: profile.clubs,
     season: s ? { name: s.name, endsAt: s.end_date.slice(0, 10), rewards: [...s.season_rewards].sort((a, b) => a.rank - b.rank).map((r) => ({ rank: r.rank, label: r.reward_label })) } : null,
     period: s ? s.name : month.label,
-    rows: rows.map((r) => ({ key: `u:${r.user_id}`, name: r.player_name, avatar: r.avatar_url, level: r.niveau_padel === null || r.niveau_padel === undefined ? null : Number(r.niveau_padel), wins: r.wins, losses: r.losses, points: r.points, rank: r.rank })),
+    // Les membres sans match ni point n'encombrent pas le tableau (sauf soi-même)
+    rows: rows.filter((r) => r.matches > 0 || r.points > 0 || r.user_id === userId).map((r) => ({ key: `u:${r.user_id}`, name: r.player_name, avatar: r.avatar_url, level: r.niveau_padel === null || r.niveau_padel === undefined ? null : Number(r.niveau_padel), wins: r.wins, losses: r.losses, points: r.points, rank: r.rank })),
   };
 }
 

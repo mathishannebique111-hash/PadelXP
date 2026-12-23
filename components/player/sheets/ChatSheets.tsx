@@ -33,7 +33,10 @@ function Thread({ messages, writing, empty }: { messages: ChatLine[]; writing?: 
   const end = useRef<HTMLDivElement>(null);
   const count = messages.length;
   const length = messages[count - 1]?.text.length ?? 0;
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [count, length, writing]);
+  // Accolades nécessaires : les Chrome récents renvoient une promesse, que React prendrait pour un nettoyage
+  useEffect(() => {
+    void end.current?.scrollIntoView({ block: "end" });
+  }, [count, length, writing]);
   return (
     <div className="pj-thread" aria-live="polite">
       {messages.length === 0 && empty}
@@ -127,23 +130,28 @@ export function CoachSheet({ onClose, closing, nested }: { state: Extract<SheetS
   );
 }
 
+const DRAFT = "envoi-";
+
 export function HelpSheet({ onClose, closing, nested }: { onClose: () => void; closing?: boolean; nested?: boolean }) {
   const { toast } = usePlayer();
   const [messages, setMessages] = useState<ChatLine[] | null>(null);
 
   useEffect(() => {
     let live = true;
-    const load = () => api<{ messages: ChatLine[] }>("GET", "/api/app/support").then((res) => { if (live && res.ok) setMessages(res.messages); else if (live) setMessages((m) => m ?? []); });
+    // Un message en cours d'envoi reste affiché quand la conversation se recharge
+    const load = () => api<{ messages: ChatLine[] }>("GET", "/api/app/support").then((res) => {
+      if (live) setMessages((m) => (res.ok ? [...res.messages, ...(m ?? []).filter((x) => x.id.startsWith(DRAFT))] : m ?? []));
+    });
     void load();
     const timer = setInterval(load, 20_000);
     return () => { live = false; clearInterval(timer); };
   }, []);
 
   const send = async (text: string) => {
-    const draft = { id: `m${Date.now()}`, mine: true, text };
+    const draft = { id: `${DRAFT}${Date.now()}`, mine: true, text };
     setMessages((m) => [...(m ?? []), draft]);
     const res = await api<{ message: ChatLine }>("POST", "/api/app/support", { text });
-    setMessages((m) => (m ?? []).flatMap((x) => (x.id !== draft.id ? [x] : res.ok ? [res.message] : [])));
+    setMessages((m) => [...(m ?? []).filter((x) => x.id !== draft.id && !(res.ok && x.id === res.message.id)), ...(res.ok ? [res.message] : [])]);
     if (!res.ok) toast(res.error);
   };
 

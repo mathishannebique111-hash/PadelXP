@@ -76,7 +76,7 @@ export function ScoreSheet({ state, onClose, closing, nested }: { state: Extract
         <span>contre</span>
         <div>
           {([1, 2] as const).map((i) => (
-            <Seat key={i} person={slots[i]} active={!ready && active === i} placeholder="Adversaire" onClick={fromGame ? undefined : () => { setSlots((s) => s.map((x, k) => (k === i ? null : x))); setActive(i); }} />
+            <Seat key={i} person={slots[i]} active={!ready && active === i} placeholder="Adversaire" onClick={() => { setSlots((s) => s.map((x, k) => (k === i ? null : x))); setActive(i); }} />
           ))}
         </div>
       </div>
@@ -135,9 +135,10 @@ export function PeoplePicker({ label, hint, only, taken, onPick }: { label: stri
 
   const free = (p: Person) => !taken.some((t) => samePerson(t, p));
   const matches = (p: Person) => !q || p.name.toLowerCase().startsWith(q.toLowerCase());
-  const shortlist = (only ?? friends).filter((p) => free(p) && matches(p)).slice(0, q ? 6 : 12);
-  const registered = found.filter((p) => !shortlist.some((s) => s.key === p.key) && free({ key: p.key, name: p.firstName }));
-  const exact = shortlist.some((p) => p.name.toLowerCase() === q.toLowerCase());
+  const base = only ? [...only, ...friends.filter((f) => !only.some((o) => samePerson(o, f)))] : friends;
+  const rows = base.filter((p) => free(p) && matches(p)).slice(0, q ? 5 : 16);
+  const registered = found.filter((p) => !base.some((s) => s.key === p.key) && free({ key: p.key, name: p.firstName }));
+  const exact = rows.some((p) => p.name.toLowerCase() === q.toLowerCase());
 
   const choose = (p: Person) => {
     onPick(p);
@@ -147,35 +148,41 @@ export function PeoplePicker({ label, hint, only, taken, onPick }: { label: stri
   return (
     <section className="pj-picker" aria-label={hint}>
       <h3>{label}</h3>
-      {shortlist.length > 0 && (
-        <div className="pj-faces">
-          {shortlist.map((p) => (
-            <button key={p.key ?? p.name} type="button" onClick={() => choose(p)}>
-              <Avatar name={p.name} src={p.avatar} size={54} />
-              <span>{p.name}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      <form className="pj-search" onSubmit={(e) => { e.preventDefault(); if (q.length > 1 && !exact) choose({ key: null, name: q }); }}>
+      {/* La recherche est au-dessus : ses résultats restent visibles quand le clavier est ouvert */}
+      <form className="pj-search" onSubmit={(e) => { e.preventDefault(); if (rows.length) choose(rows[0]); else if (q.length > 1) choose({ key: null, name: q }); }}>
         <Search size={19} aria-hidden="true" />
-        <input ref={input} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={shortlist.length ? "Quelqu'un d'autre : son prénom" : "Écris son prénom"} aria-label="Prénom du joueur" autoCapitalize="words" autoComplete="off" autoCorrect="off" maxLength={40} enterKeyHint="done" />
+        <input ref={input} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={base.length ? "Chercher ou ajouter un prénom" : "Écris son prénom"} aria-label="Prénom du joueur" autoCapitalize="words" autoComplete="off" autoCorrect="off" maxLength={40} enterKeyHint="done" />
         {query && <button type="button" onClick={() => { setQuery(""); input.current?.focus(); }} aria-label="Effacer"><X size={18} /></button>}
       </form>
-      {q.length > 1 && (
+      {q ? (
         <div className="pj-list">
+          {rows.map((p) => (
+            <button key={p.key ?? p.name} type="button" className="pj-row" onClick={() => choose(p)}>
+              <Avatar name={p.name} src={p.avatar} size={40} />
+              <span className="pj-row-main"><strong>{p.name}</strong></span>
+            </button>
+          ))}
           {registered.map((p) => (
             <button key={p.key} type="button" className="pj-row" onClick={() => choose({ key: p.key, name: p.firstName, avatar: p.avatar })}>
               <Avatar name={p.firstName} src={p.avatar} size={40} />
               <span className="pj-row-main"><strong>{p.firstName} {p.lastName}</strong><small>sur PadelXP{p.level !== null ? `, niveau ${p.level.toFixed(1).replace(".", ",")}` : ""}</small></span>
             </button>
           ))}
-          {!exact && (
+          {q.length > 1 && !exact && (
             <button type="button" className="pj-row" onClick={() => choose({ key: null, name: q })}>
               <span className="pj-avatar is-ghost" style={{ width: 40, height: 40 }}><UserPlus size={18} /></span>
               <span className="pj-row-main"><strong>Ajouter « {q} »</strong><small>même sans compte PadelXP</small></span>
             </button>
           )}
+        </div>
+      ) : rows.length > 0 && (
+        <div className="pj-faces">
+          {rows.map((p) => (
+            <button key={p.key ?? p.name} type="button" onClick={() => choose(p)}>
+              <Avatar name={p.name} src={p.avatar} size={54} />
+              <span>{p.name}</span>
+            </button>
+          ))}
         </div>
       )}
     </section>

@@ -57,7 +57,9 @@ export function Chip({ on, onClick, children, disabled }: { on?: boolean; onClic
 /** Écran qui monte par-dessus les onglets. Le bouton retour du téléphone le ferme. */
 export function Sheet({ title, onClose, closing, nested, children, footer, tone = "paper" }: { title: string; onClose: () => void; closing?: boolean; nested?: boolean; children: ReactNode; footer?: ReactNode; tone?: "paper" | "court" }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && !closing && onClose();
     window.addEventListener("keydown", onKey);

@@ -14,9 +14,9 @@ describe("reçu Apple", () => {
   });
   test("abonnement terminé, reçu sans achat, achat remboursé", () => {
     expect(readAppleReply({ status: 0, latest_receipt_info: [item("2026-12-10T00:00:00Z")] }, now).state).toBe("expired");
-    expect(readAppleReply({ status: 0, receipt: { in_app: [] } }, now).state).toBe("unknown");
-    expect(readAppleReply({ status: 0, latest_receipt_info: [item("2027-01-10T00:00:00Z", { cancellation_date_ms: ms("2026-12-20T00:00:00Z") })] }, now).state).toBe("unknown");
-    expect(readAppleReply({ status: 0, latest_receipt_info: [item("2027-01-10T00:00:00Z", { product_id: "autre" })] }, now).state).toBe("unknown");
+    expect(readAppleReply({ status: 0, receipt: { in_app: [] } }, now).state).toBe("none");
+    expect(readAppleReply({ status: 0, latest_receipt_info: [item("2027-01-10T00:00:00Z", { cancellation_date_ms: ms("2026-12-20T00:00:00Z") })] }, now).state).toBe("none");
+    expect(readAppleReply({ status: 0, latest_receipt_info: [item("2027-01-10T00:00:00Z", { product_id: "autre" })] }, now).state).toBe("none");
   });
   test("codes d'Apple : panne, mauvaise clé, reçu refusé", () => {
     for (const status of [21005, 21009, 21100, 21199]) expect(readAppleReply({ status }, now).state).toBe("unknown");

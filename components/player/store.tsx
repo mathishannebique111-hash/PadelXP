@@ -90,7 +90,7 @@ export function PlayerProvider({ initial, startTab, startSheet, canBook, childre
     if (res.ok) {
       loadedAt.current = Date.now();
       setSnap(res.snapshot);
-    } else if (res.status === 401) window.location.href = "/player/login";
+    } else if (res.status === 401) window.location.href = "/login";
   }, []);
 
   // Au retour dans l'app, tout est remis à jour sans rien demander

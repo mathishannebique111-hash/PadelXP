@@ -1,12 +1,24 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { isAdmin } from "@/lib/admin-auth";
+import { createClient as createSessionClient } from "@/lib/supabase/server";
 
 export const dynamic = 'force-dynamic';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 
+/** Outil de vérification réservé aux administrateurs : il relance le calcul d'un match */
+async function isAllowed(): Promise<boolean> {
+    const { data: { user } } = await (await createSessionClient()).auth.getUser();
+    if (!user) return false;
+    if (isAdmin(user.email)) return true;
+    const { data } = await createClient(supabaseUrl, supabaseKey).from("profiles").select("is_admin").eq("id", user.id).maybeSingle();
+    return !!data?.is_admin;
+}
+
 export async function GET() {
+    if (!(await isAllowed())) return NextResponse.json({ error: "Not found" }, { status: 404 });
     const supabase = createClient(supabaseUrl, supabaseKey);
 
     // 1. Get last 10 matches
@@ -118,6 +130,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+    if (!(await isAllowed())) return NextResponse.json({ error: "Not found" }, { status: 404 });
     const supabase = createClient(supabaseUrl, supabaseKey);
 
     try {

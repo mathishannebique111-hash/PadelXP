@@ -110,6 +110,12 @@ export function viewMatch(match: MatchCard, myKey: string): MatchView | null {
 export const isAnonymous = (p: Pick<PlayerIdentity, "firstName" | "lastName">) =>
   p.firstName === "Joueur" && /^anonyme/i.test(p.lastName ?? "");
 
+/** Prénom propre : espaces réduits, première lettre en majuscule, 30 caractères au plus */
+export function cleanName(raw: string): string {
+  const name = raw.replace(/[^\p{L}\p{M}' .-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 30);
+  return name.replace(/(^|[\s-])(\p{L})/gu, (_, sep: string, letter: string) => sep + letter.toUpperCase());
+}
+
 /** Prénom seul, avec l'initiale quand deux joueurs ont le même */
 export function shortName(p: Pick<PlayerIdentity, "firstName" | "lastName">, among: Pick<PlayerIdentity, "firstName" | "lastName">[] = []): string {
   if (isAnonymous(p)) return "Anonyme";

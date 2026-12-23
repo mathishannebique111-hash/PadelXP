@@ -2,6 +2,7 @@
  * Qui joue ? Transforme ce que le joueur a choisi (un compte, un ami déjà noté, ou un simple prénom)
  * en participant de match, et retrouve les bonnes personnes d'une fois sur l'autre.
  */
+import { cleanName } from "../rules";
 import type { PlayerIdentity } from "../types";
 import { check, db, must, PlayerError } from "./context";
 
@@ -20,12 +21,6 @@ export function identity(p: ProfileRow): PlayerIdentity {
     avatar: p.avatar_url,
     level: p.niveau_padel === null ? null : Number(p.niveau_padel),
   };
-}
-
-/** Prénom propre : espaces réduits, première lettre en majuscule, 30 caractères au plus */
-export function cleanName(raw: string): string {
-  const name = raw.replace(/[^\p{L}\p{M}' .-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 30);
-  return name.replace(/(^|[\s-])(\p{L})/gu, (_, sep: string, letter: string) => sep + letter.toUpperCase());
 }
 
 const sameName = (a: string, b: string) => normalize(a) === normalize(b);

@@ -1,7 +1,7 @@
 "use client";
 
 import { Eye, EyeOff } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import HideSplashScreen from "@/components/HideSplashScreen";
 import { createClient } from "@/lib/supabase/client";
 import { SeatsCourt } from "../Court";
@@ -27,8 +27,9 @@ function explain(message: string): string {
 
 export function AuthScreen({ mode, fonts, notice }: { mode: keyof typeof COPY; fonts: string; notice?: string }) {
   const copy = COPY[mode];
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  // Champs lus à l'envoi : une saisie commencée avant la fin du chargement n'est jamais perdue
+  const email = useRef<HTMLInputElement>(null);
+  const password = useRef<HTMLInputElement>(null);
   const [visible, setVisible] = useState(false);
   const [referral, setReferral] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -39,19 +40,19 @@ export function AuthScreen({ mode, fonts, notice }: { mode: keyof typeof COPY; f
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const credentials = { email: email.trim().toLowerCase(), password };
+    const credentials = { email: email.current!.value.trim().toLowerCase(), password: password.current!.value };
     try {
       const { auth } = createClient();
       const { data, error: failure } = mode === "login"
         ? await auth.signInWithPassword(credentials)
         : await auth.signUp({ ...credentials, options: { data: { club_slug: null, referral_code: referral?.trim().toUpperCase() || null } } });
       if (failure) throw failure;
-      // Supabase ne signale pas un email déjà utilisé : il renvoie un compte sans identité
-      if (mode === "signup" && data.user?.identities?.length === 0) throw new Error("already registered");
       if (data.session) {
         window.location.replace(mode === "login" ? "/home" : "/player/onboarding");
         return;
       }
+      // Quand l'email doit être confirmé, Supabase signale un compte existant par une liste d'identités vide
+      if (data.user?.identities?.length === 0) throw new Error("already registered");
       setSent(true);
     } catch (failure) {
       setError(explain((failure as Error).message ?? ""));
@@ -72,15 +73,15 @@ export function AuthScreen({ mode, fonts, notice }: { mode: keyof typeof COPY; f
         {sent ? (
           <div className="pj-blank"><p>On t&apos;a envoyé un email. Touche le lien qu&apos;il contient, puis reviens te connecter ici.</p><a className="pj-btn pj-btn-ball is-wide" href="/login"><span className="pj-btn-in">Me connecter</span></a></div>
         ) : (
-          <form className="pj-stack" onSubmit={submit}>
+          <form className="pj-stack" method="post" onSubmit={submit}>
             {notice && <p className="pj-notice" role="status">{notice}</p>}
             {error && <p className="pj-error" role="alert">{error}</p>}
             <label className="pj-field"><span>Email</span>
-              <input className="pj-input" type="email" inputMode="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" autoCapitalize="none" autoCorrect="off" />
+              <input ref={email} className="pj-input" type="email" inputMode="email" required autoComplete="email" autoCapitalize="none" autoCorrect="off" />
             </label>
             <label className="pj-field"><span>Mot de passe{mode === "signup" ? ", 6 caractères minimum" : ""}</span>
               <span className="pj-secret">
-                <input className="pj-input" type={visible ? "text" : "password"} required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === "login" ? "current-password" : "new-password"} />
+                <input ref={password} className="pj-input" type={visible ? "text" : "password"} required minLength={6} autoComplete={mode === "login" ? "current-password" : "new-password"} />
                 <button type="button" className="pj-icon" onClick={() => setVisible((v) => !v)} aria-label={visible ? "Masquer le mot de passe" : "Afficher le mot de passe"}>{visible ? <EyeOff size={21} /> : <Eye size={21} />}</button>
               </span>
             </label>
@@ -89,12 +90,12 @@ export function AuthScreen({ mode, fonts, notice }: { mode: keyof typeof COPY; f
                 <input className="pj-input" value={referral} onChange={(e) => setReferral(e.target.value)} autoCapitalize="characters" autoComplete="off" maxLength={12} />
               </label>
             )}
-            <Button type="submit" tone="ball" wide busy={busy} disabled={!email.includes("@") || password.length < 6}>{copy.action}</Button>
+            <Button type="submit" tone="ball" wide busy={busy}>{copy.action}</Button>
             <div className="pj-auth-links">
               <a className="pj-link" href={copy.href}>{copy.other}</a>
               {mode === "login" ? <a className="pj-link" href="/forgot-password">Mot de passe oublié</a> : referral === null && <button type="button" className="pj-link" onClick={() => setReferral("")}>J&apos;ai un code de parrainage</button>}
             </div>
-            {mode === "signup" && <p className="pj-legal">En créant ton compte, tu acceptes les <a href="/player/terms">conditions d&apos;utilisation</a> et la <a href="/player/privacy">politique de confidentialité</a>.</p>}
+            {mode === "signup" && <p className="pj-legal">En créant ton compte, tu acceptes les <a href="/player/terms" target="_blank">conditions d&apos;utilisation</a> et la <a href="/player/privacy" target="_blank">politique de confidentialité</a>.</p>}
           </form>
         )}
       </main>

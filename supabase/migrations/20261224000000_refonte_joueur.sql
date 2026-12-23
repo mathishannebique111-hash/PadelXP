@@ -97,27 +97,36 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_matches_share_token ON public.matches(shar
 CREATE INDEX IF NOT EXISTS idx_match_participants_user ON public.match_participants(user_id);
 CREATE INDEX IF NOT EXISTS idx_match_participants_guest ON public.match_participants(guest_player_id) WHERE guest_player_id IS NOT NULL;
 
--- Confirmer un match passe désormais toujours par le serveur, qui vérifie qui confirme.
--- Avant, n'importe quel joueur connecté pouvait confirmer à la place d'un autre.
+-- Enregistrer ou confirmer un match passe désormais toujours par le serveur, qui vérifie qui fait quoi.
+-- Avant, n'importe quel joueur connecté pouvait modifier un match ou confirmer à la place d'un autre.
+-- La lecture n'est pas touchée ; le serveur (service_role) n'est pas concerné par ces règles.
 ALTER TABLE public.match_confirmations ENABLE ROW LEVEL SECURITY;
 DO $$
 DECLARE p RECORD;
 BEGIN
-  FOR p IN SELECT policyname FROM pg_policies
-           WHERE schemaname = 'public' AND tablename = 'match_confirmations' AND cmd IN ('INSERT', 'UPDATE', 'ALL')
+  FOR p IN SELECT policyname, tablename FROM pg_policies
+           WHERE schemaname = 'public' AND tablename IN ('match_confirmations', 'matches', 'match_participants')
+             AND cmd IN ('INSERT', 'UPDATE', 'DELETE')
   LOOP
-    EXECUTE format('DROP POLICY %I ON public.match_confirmations', p.policyname);
+    EXECUTE format('DROP POLICY %I ON public.%I', p.policyname, p.tablename);
   END LOOP;
 END $$;
+REVOKE INSERT, UPDATE, DELETE ON public.matches, public.match_participants, public.match_confirmations FROM anon, authenticated;
 
 -- ============================================================
 -- 3. POINTS : UNE SEULE FOIS, À LA CONFIRMATION
 -- ============================================================
--- 10 points par victoire, 3 par défaite, comme avant.
+-- 10 points par victoire, 3 par défaite, comme avant. La colonne garde la trace : même si un match
+-- repasse en attente puis est confirmé à nouveau, ses points ne sont jamais redonnés.
+-- Les matchs déjà en base ont reçu les leurs, sauf ceux encore en attente.
+ALTER TABLE public.matches ADD COLUMN IF NOT EXISTS points_awarded BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE public.matches ALTER COLUMN points_awarded SET DEFAULT FALSE;
+UPDATE public.matches SET points_awarded = FALSE WHERE status = 'pending' AND points_awarded;
+
 CREATE OR REPLACE FUNCTION public.award_match_points()
 RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
-  IF NEW.status = 'confirmed' AND OLD.status IS DISTINCT FROM 'confirmed' AND NEW.winner_team_id IS NOT NULL THEN
+  IF NEW.status = 'confirmed' AND NOT NEW.points_awarded AND NEW.winner_team_id IS NOT NULL THEN
     UPDATE public.profiles p
     SET global_points = COALESCE(p.global_points, 0)
                       + CASE WHEN (mp.team = 1) = (NEW.winner_team_id = NEW.team1_id) THEN 10 ELSE 3 END
@@ -131,13 +140,15 @@ BEGIN
     JOIN public.profiles p ON p.id = mp.user_id
     WHERE mp.match_id = NEW.id AND mp.player_type = 'user'
       AND uc.user_id = mp.user_id AND uc.club_id = p.club_id;
+
+    NEW.points_awarded := TRUE;
   END IF;
   RETURN NEW;
 END $$;
 
 DROP TRIGGER IF EXISTS trigger_award_match_points ON public.matches;
 CREATE TRIGGER trigger_award_match_points
-  AFTER UPDATE OF status ON public.matches
+  BEFORE UPDATE OF status ON public.matches
   FOR EACH ROW EXECUTE FUNCTION public.award_match_points();
 
 -- ============================================================

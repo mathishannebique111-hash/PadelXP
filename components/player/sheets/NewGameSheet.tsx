@@ -33,7 +33,9 @@ export function NewGameSheet({ state, onClose, closing, nested }: { state: Extra
   const [busy, setBusy] = useState(false);
   const strip = useRef<HTMLDivElement>(null);
 
-  useEffect(() => setPlaces([...new Set([...savedPlaces(), ...(snap.me.clubName ? [snap.me.clubName] : [])])]), [snap.me.clubName]);
+  useEffect(() => {
+    setPlaces([...new Set([...savedPlaces(), ...(snap.me.clubName ? [snap.me.clubName] : [])])]);
+  }, [snap.me.clubName]);
 
   // On joue surtout le soir : la liste s'ouvre sur 18 h, ou sur l'heure déjà choisie
   useEffect(() => {

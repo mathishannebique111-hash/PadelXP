@@ -2,12 +2,12 @@
  * Parties à venir : on propose un créneau, chacun prend sa place depuis le lien.
  */
 import { randomBytes } from "crypto";
-import { GAME_SIZE, parisDay, fullDateLabel } from "../rules";
+import { cleanName, GAME_SIZE, parisDay, fullDateLabel } from "../rules";
 import type { GameCard, GamePlayer } from "../types";
 import { check, db, must, PlayerError } from "./context";
 import { newToken } from "./matches";
 import { push } from "./notify";
-import { cleanName, identity, PROFILE_FIELDS, type PersonRef } from "./people";
+import { identity, PROFILE_FIELDS, type PersonRef } from "./people";
 
 const FIELDS = `id, token, starts_at, place, status, creator_id, invited, game_players(id, user_id, guest_name, joined_at, profiles(${PROFILE_FIELDS}))`;
 

@@ -122,6 +122,16 @@ export async function POST(req: NextRequest) {
       logger.error({ err: matchConfirmationsError }, '[RGPD Delete] Erreur suppression confirmations matchs');
     }
 
+    // 5b. Supprimer les notes que d'autres joueurs ont prises sur lui (ses propres données suivent son profil)
+    const { error: notesError } = await supabaseAdmin
+      .from('opponent_notes')
+      .delete()
+      .eq('player_key', `u:${user.id}`);
+
+    if (notesError) {
+      logger.error({ err: notesError }, '[RGPD Delete] Erreur suppression notes');
+    }
+
     // 6. Supprimer les avis
     const { error: reviewsError } = await supabaseAdmin
       .from('reviews')

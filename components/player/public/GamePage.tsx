@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { GAME_SIZE, whenLabel } from "@/lib/player/rules";
 import type { GameCard } from "@/lib/player/types";
 import { api } from "../api";
@@ -16,7 +16,8 @@ const keyOf = (token: string) => `pj-partie-${token}`;
 export function GamePage({ initial, closed, account, fonts }: { initial: GameCard; closed: "cancelled" | "past" | null; /** Prénom du joueur s'il est connecté */ account: string | null; fonts: string }) {
   const [game, setGame] = useState(initial);
   const [seat, setSeat] = useState<Seat | null>(null);
-  const [name, setName] = useState("");
+  // Lu à l'envoi : le prénom tapé avant la fin du chargement compte aussi
+  const field = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -27,7 +28,7 @@ export function GamePage({ initial, closed, account, fonts }: { initial: GameCar
       const saved = JSON.parse(localStorage.getItem(keyOf(initial.token)) ?? "null") as Seat | null;
       const known = saved && [...initial.players, ...initial.substitutes].some((p) => p.id === saved.playerId);
       if (known) setSeat(saved);
-      setName(localStorage.getItem("pj-prenom") ?? "");
+      if (field.current && !field.current.value) field.current.value = localStorage.getItem("pj-prenom") ?? "";
     } catch { /* navigation privée : on repart de zéro */ }
   }, [initial]);
 
@@ -41,6 +42,7 @@ export function GamePage({ initial, closed, account, fonts }: { initial: GameCar
   });
 
   const join = async () => {
+    const name = field.current?.value.trim() ?? "";
     setBusy(true);
     setError(null);
     const res = await api<{ game: GameCard; playerId: string; secret: string | null }>("POST", `/api/public/games/${game.token}`, account ? {} : { name });
@@ -52,7 +54,7 @@ export function GamePage({ initial, closed, account, fonts }: { initial: GameCar
       setSeat(taken);
       try {
         localStorage.setItem(keyOf(game.token), JSON.stringify(taken));
-        localStorage.setItem("pj-prenom", name.trim());
+        localStorage.setItem("pj-prenom", name);
       } catch { /* la place est prise, mais ce téléphone ne s'en souviendra pas */ }
     }
   };
@@ -84,13 +86,13 @@ export function GamePage({ initial, closed, account, fonts }: { initial: GameCar
       {error && <p className="pj-error" role="alert">{error}</p>}
 
       {!closed && !mine && (
-        <form className="pj-stack" onSubmit={(e) => { e.preventDefault(); void join(); }}>
+        <form className="pj-stack" method="post" onSubmit={(e) => { e.preventDefault(); void join(); }}>
           {!account && (
             <label className="pj-field"><span>Ton prénom</span>
-              <input className="pj-input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" autoCapitalize="words" maxLength={30} enterKeyHint="go" />
+              <input ref={field} className="pj-input" required minLength={2} autoComplete="given-name" autoCapitalize="words" maxLength={30} enterKeyHint="go" />
             </label>
           )}
-          <Button type="submit" tone="ball" wide busy={busy} disabled={!account && name.trim().length < 2}>{missing ? "Je viens" : "C'est complet, me mettre en attente"}</Button>
+          <Button type="submit" tone="ball" wide busy={busy}>{missing ? "Je viens" : "C'est complet, me mettre en attente"}</Button>
           <p className="pj-help is-center">{missing ? `Il reste ${plural(missing, "place")}.${account ? "" : " Rien à installer."}` : "Si quelqu'un se retire, ta place se libère toute seule."}</p>
         </form>
       )}

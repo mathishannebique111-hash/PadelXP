@@ -150,13 +150,13 @@ function ClubBoard() {
   if (!data) return <div className="pj-loading" aria-label="Chargement"><span /><span /><span /></div>;
 
   const mine = data.rows.find((r) => r.key === snap.me.key);
-  const top = data.rows.slice(0, 50);
+  const top = data.rows.filter((r) => r.wins + r.losses + r.points > 0).slice(0, 50);
   const line = (r: ClubRow) => {
     const me = r.key === snap.me.key;
     return (
       <li key={r.key} className={me ? "is-me" : ""}>
         <button type="button" onClick={() => open(me ? { type: "me" } : { type: "player", playerKey: r.key, name: r.name.split(" ")[0] })}>
-          <b>{r.rank}</b>
+          <b>{r.wins + r.losses + r.points > 0 ? r.rank : "–"}</b>
           <Avatar name={r.name} src={r.avatar} size={42} tone={me ? "me" : undefined} />
           <span className="pj-row-main"><strong>{me ? "Toi" : r.name}</strong><small>{plural(r.wins, "victoire")}, {plural(r.losses, "défaite")}</small></span>
           <span className="pj-points">{r.points}<small> pts</small></span>

@@ -67,7 +67,7 @@ export async function recordMatch(userId: string, input: NewMatch): Promise<{ ma
     row(mate, 1), row(opponents[0], 2), row(opponents[1], 2),
   ]);
   if (players.error) {
-    await db().from("matches").delete().eq("id", created.id);
+    await removeMatch(created.id);
     throw new Error(`joueurs du match : ${players.error.message}`);
   }
   check(await db().from("match_confirmations").insert(confirmation(created.id, { user_id: userId }, true)), "confirmation");
@@ -146,8 +146,18 @@ export async function deleteMatch(userId: string, matchId: string): Promise<void
   const match = await matchCard(matchId);
   if (!match || match.createdBy !== userId) throw new PlayerError("Seul l'auteur du score peut le supprimer.");
   if (match.status === "confirmed") throw new PlayerError("Ce score est confirmé, il ne peut plus être supprimé.");
+  // On écarte d'abord le score : s'il vient d'être confirmé à l'instant, on n'y touche plus
+  const { data } = await db().from("matches").update({ status: "rejected" }).eq("id", matchId).neq("status", "confirmed").select("id");
+  if (!data?.length) throw new PlayerError("Ce score vient d'être confirmé, il ne peut plus être supprimé.");
   await db().from("games").update({ status: "open", match_id: null }).eq("match_id", matchId);
-  check(await db().from("matches").delete().eq("id", matchId).neq("status", "confirmed"), "suppression du score");
+  await removeMatch(matchId);
+}
+
+/** Les dépendances d'abord : la suppression en cascade n'est pas garantie sur la base de production */
+async function removeMatch(id: string): Promise<void> {
+  check(await db().from("match_confirmations").delete().eq("match_id", id), "suppression des réponses");
+  check(await db().from("match_participants").delete().eq("match_id", id), "suppression des joueurs");
+  check(await db().from("matches").delete().eq("id", id), "suppression du score");
 }
 
 /** Sans réponse d'un adversaire inscrit au bout de 72 h, le score est accepté */

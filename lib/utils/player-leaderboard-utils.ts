@@ -34,6 +34,30 @@ export type LeaderboardEntry = {
 };
 
 /**
+ * Le classement du club peut rapporter des lots : un score noté dans la nouvelle app n'y compte que si
+ * chaque équipe a au moins un joueur inscrit. Deux prénoms inventés en face ne rapportent donc rien.
+ * Les matchs plus anciens (sans lien de partage) restent comptés comme avant.
+ */
+async function matchesWithoutOpponent(matchIds: string[]): Promise<Set<string>> {
+  if (!supabaseAdmin || matchIds.length === 0) return new Set();
+  const { data, error } = await supabaseAdmin
+    .from("matches")
+    .select("id, match_participants(team, player_type)")
+    .in("id", matchIds)
+    .not("share_token", "is", null);
+  if (error) {
+    logger.warn(`[calculatePlayerLeaderboard] Contrôle des adversaires impossible : ${error.message}`);
+    return new Set();
+  }
+  const rows = (data ?? []) as { id: string; match_participants: { team: number; player_type: string }[] }[];
+  return new Set(
+    rows
+      .filter((m) => [1, 2].some((team) => !m.match_participants.some((p) => p.team === team && p.player_type === "user")))
+      .map((m) => m.id)
+  );
+}
+
+/**
  * Calcule le leaderboard en utilisant exactement la même logique que PlayerSummary
  * @param clubId - ID du club
  * @returns Le leaderboard trié par points décroissants
@@ -149,8 +173,9 @@ export async function calculatePlayerLeaderboard(
 
     // Créer une Map pour accéder rapidement aux matchs
     const matchesMap = new Map<string, { winner_team_id: string; team1_id: string; team2_id: string; played_at: string }>();
+    const ignored = await matchesWithoutOpponent((allMatches || []).map(m => m.id));
     (allMatches || []).forEach(m => {
-      if (m.winner_team_id && m.team1_id && m.team2_id) {
+      if (m.winner_team_id && m.team1_id && m.team2_id && !ignored.has(m.id)) {
         matchesMap.set(m.id, {
           winner_team_id: m.winner_team_id,
           team1_id: m.team1_id,

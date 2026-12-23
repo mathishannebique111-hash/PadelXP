@@ -19,7 +19,9 @@ const MARGIN = DAY;
 export type Platform = "apple" | "android";
 export type Verdict =
   | { state: "active" | "expired"; originalId: string; expiresAt: Date }
-  /** Le reçu est lisible mais l'abonnement n'y figure pas encore, ou le store ne répond pas */
+  /** Reçu valable, mais sans abonnement dedans */
+  | { state: "none" }
+  /** Le store ne répond pas */
   | { state: "unknown" }
   | { state: "refused" }
   /** La clé du store manque côté serveur : rien ne peut être vérifié */
@@ -74,7 +76,7 @@ export function readAppleReply(reply: AppleReply, now = new Date()): Verdict {
   const items = [...(reply.latest_receipt_info ?? []), ...(reply.receipt?.in_app ?? [])]
     .filter((i) => PRODUCTS.includes(i.product_id) && i.expires_date_ms && !i.cancellation_date_ms)
     .sort((a, b) => Number(b.expires_date_ms) - Number(a.expires_date_ms));
-  if (!items.length) return { state: "unknown" };
+  if (!items.length) return { state: "none" };
   const expiresAt = new Date(Number(items[0].expires_date_ms));
   return { state: expiresAt > now ? "active" : "expired", originalId: items[0].original_transaction_id, expiresAt };
 }
@@ -163,45 +165,54 @@ async function remember(userId: string, platform: Platform, originalId: string, 
   ), "suivi de l'achat");
 }
 
-export type Activation = { premium: boolean; /** true quand la vérification devra être refaite */ pending: boolean };
+export type Activation = { premium: boolean; /** La vérification devra être refaite */ pending: boolean };
 
 /**
- * `silent` : simple vérification au lancement de l'app, sans achat en cours. Elle retrouve un abonnement
- * renouvelé, mais n'ouvre jamais d'accès provisoire.
+ * purchase : le store vient de valider un paiement. Le joueur a payé, il ne doit pas attendre.
+ * restore  : le joueur cherche un ancien abonnement.
+ * check    : contrôle silencieux au lancement, pour retrouver un renouvellement.
+ * Seul un achat peut ouvrir un accès avant que le store l'ait confirmé.
  */
-export async function activatePurchase(userId: string, platform: Platform, receipt: string, silent = false): Promise<Activation> {
-  if (silent) {
+export type Intent = "purchase" | "restore" | "check";
+
+export async function activatePurchase(userId: string, platform: Platform, receipt: string, intent: Intent = "purchase"): Promise<Activation> {
+  if (intent === "check") {
     const { data } = await db().from("profiles").select("payment_method").eq("id", userId).maybeSingle();
     const method = (data as { payment_method: string | null } | null)?.payment_method ?? "";
     if (!method.startsWith(platform)) return { premium: await playerIsPremium(userId), pending: false };
   }
+
   const verdict = await verify(platform, receipt);
-  if (silent && verdict.state !== "active") return { premium: await playerIsPremium(userId), pending: false };
-  switch (verdict.state) {
-    case "active":
-      await remember(userId, platform, verdict.originalId, receipt, verdict.expiresAt);
-      await grant(userId, platform, new Date(verdict.expiresAt.getTime() + MARGIN));
-      return { premium: true, pending: false };
-    case "expired":
-      return { premium: await playerIsPremium(userId), pending: false };
-    case "refused":
-      logger.warn("[premium] reçu refusé par le store", { userId, platform });
-      throw new PlayerError("Le store n'a pas reconnu cet achat.");
-    case "unconfigured":
-      logger.error("[premium] clé du store absente : achat accepté sans vérification, pour 7 jours", { userId, platform });
-      await remember(userId, platform, platform === "android" ? androidId(receipt) : `sans-cle:${userId}`, receipt, new Date(Date.now() + 7 * DAY));
-      await grant(userId, platform, new Date(Date.now() + 7 * DAY));
-      return { premium: true, pending: true };
-    case "unknown": {
-      // Accès provisoire de 3 jours, une seule fois par compte
-      const first = await db().from("premium_purchases").insert({
-        user_id: userId, platform, original_id: `provisoire:${userId}`, receipt, expires_at: new Date(Date.now() + 3 * DAY).toISOString(),
-      });
-      if (!first.error) await grant(userId, platform, new Date(Date.now() + 3 * DAY));
-      logger.warn("[premium] achat à revérifier", { userId, platform, provisoire: !first.error });
-      return { premium: await playerIsPremium(userId), pending: true };
-    }
+  if (verdict.state === "active") {
+    await remember(userId, platform, verdict.originalId, receipt, verdict.expiresAt);
+    await grant(userId, platform, new Date(verdict.expiresAt.getTime() + MARGIN));
+    return { premium: true, pending: false };
   }
+  if (verdict.state === "refused" && intent !== "check") {
+    logger.warn("[premium] reçu refusé par le store", { userId, platform });
+    throw new PlayerError("Le store n'a pas reconnu cet achat.");
+  }
+
+  // Sans la clé Google, un jeton d'achat Android reste une preuve correcte : le téléphone ne le donne que pour un abonnement en cours
+  const trusted = intent === "purchase" || (intent === "restore" && platform === "android");
+  if (verdict.state === "unconfigured") {
+    logger.error("[premium] clé du store absente sur le serveur : achats impossibles à vérifier", { userId, platform, intent });
+    if (!trusted) return { premium: await playerIsPremium(userId), pending: true };
+    // iPhone : le mois payé. Android : 7 jours, prolongés à chaque ouverture tant que l'abonnement court
+    const until = new Date(Date.now() + (platform === "apple" ? 31 : 7) * DAY);
+    await remember(userId, platform, platform === "android" ? androidId(receipt) : `sans-cle:${userId}`, receipt, until);
+    await grant(userId, platform, until);
+    return { premium: true, pending: true };
+  }
+  if ((verdict.state === "none" || verdict.state === "unknown") && intent === "purchase") {
+    // Accès provisoire de 3 jours, une seule fois par compte, le temps que l'achat remonte
+    const until = new Date(Date.now() + 3 * DAY);
+    const first = await db().from("premium_purchases").insert({ user_id: userId, platform, original_id: `provisoire:${userId}`, receipt, expires_at: until.toISOString() });
+    if (!first.error) await grant(userId, platform, until);
+    logger.warn("[premium] achat à revérifier", { userId, platform, state: verdict.state, provisoire: !first.error });
+    return { premium: await playerIsPremium(userId), pending: true };
+  }
+  return { premium: await playerIsPremium(userId), pending: verdict.state === "unknown" };
 }
 
 /** Chaque jour : prolonge les abonnements renouvelés. Les autres s'arrêtent à leur date de fin. */

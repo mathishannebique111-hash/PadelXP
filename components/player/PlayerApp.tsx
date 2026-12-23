@@ -108,11 +108,33 @@ function Toast() {
   return <div className={`pj-toast ${message ? "is-on" : ""}`} role="status" aria-live="polite">{message}</div>;
 }
 
-/** Tâches de fond : achats en attente, notifications du téléphone */
+/** Réserve la hauteur du clavier : le bas des écrans (bouton, champ de message) reste au-dessus de lui */
+function useKeyboardInset() {
+  useEffect(() => {
+    const view = window.visualViewport;
+    if (!view) return;
+    const update = () => {
+      const hidden = window.innerHeight - view.height - view.offsetTop;
+      // Sous 120 px, c'est une barre du navigateur, pas un clavier
+      document.documentElement.style.setProperty("--keyboard", hidden > 120 ? `${Math.round(hidden)}px` : "0px");
+    };
+    view.addEventListener("resize", update);
+    view.addEventListener("scroll", update);
+    return () => {
+      view.removeEventListener("resize", update);
+      view.removeEventListener("scroll", update);
+    };
+  }, []);
+}
+
+/** Tâches de fond : achats en attente, clavier */
 function Background() {
+  useKeyboardInset();
   const { refresh } = usePlayer();
   const { granted } = usePurchases();
-  useEffect(() => startPurchases(), []);
+  useEffect(() => {
+    startPurchases();
+  }, []);
   useEffect(() => {
     if (granted) void refresh();
   }, [granted, refresh]);

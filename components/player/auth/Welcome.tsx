@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import HideSplashScreen from "@/components/HideSplashScreen";
+import { cleanName } from "@/lib/player/rules";
 import { api } from "../api";
 import { Button } from "../ui";
 import "../player.css";
@@ -19,6 +20,8 @@ export function Welcome({ fonts, first, last }: { fonts: string; first: string; 
   const [step, setStep] = useState<"name" | "level">("name");
   const [firstName, setFirstName] = useState(first);
   const [lastName, setLastName] = useState(last);
+  const firstField = useRef<HTMLInputElement>(null);
+  const lastField = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,17 +42,22 @@ export function Welcome({ fonts, first, last }: { fonts: string; first: string; 
     <div className={`pj is-page ${fonts}`} data-chrome="#0e52c2">
       <HideSplashScreen />
       <header className="pj-head">
-        <div className="pj-head-top"><p>{step === "name" ? "Bienvenue" : `Bienvenue ${firstName.trim()}`}</p><b className="pj-brand">PadelXP</b></div>
+        <div className="pj-head-top"><p>{step === "name" ? "Bienvenue" : `Bienvenue ${firstName}`}</p><b className="pj-brand">PadelXP</b></div>
         <h1>{step === "name" ? "Comment tu t'appelles ?" : "Tu joues comment ?"}</h1>
         <p className="pj-head-note">{step === "name" ? "C'est le nom que verront tes partenaires." : "Ton niveau s'ajustera ensuite tout seul, match après match."}</p>
       </header>
       <main className="pj-body">
         {error && <p className="pj-error" role="alert">{error}</p>}
         {step === "name" ? (
-          <form className="pj-stack" onSubmit={(e) => { e.preventDefault(); if (firstName.trim().length > 1) setStep("level"); }}>
-            <label className="pj-field"><span>Prénom</span><input className="pj-input" value={firstName} onChange={(e) => setFirstName(e.target.value)} autoComplete="given-name" autoCapitalize="words" maxLength={30} autoFocus /></label>
-            <label className="pj-field"><span>Nom, facultatif</span><input className="pj-input" value={lastName} onChange={(e) => setLastName(e.target.value)} autoComplete="family-name" autoCapitalize="words" maxLength={30} /></label>
-            <Button type="submit" tone="ball" wide disabled={firstName.trim().length < 2}>Continuer</Button>
+          <form className="pj-stack" method="post" onSubmit={(e) => {
+            e.preventDefault();
+            setFirstName(cleanName(firstField.current!.value));
+            setLastName(cleanName(lastField.current!.value));
+            setStep("level");
+          }}>
+            <label className="pj-field"><span>Prénom</span><input ref={firstField} className="pj-input" defaultValue={firstName} required minLength={2} autoComplete="given-name" autoCapitalize="words" maxLength={30} autoFocus /></label>
+            <label className="pj-field"><span>Nom, facultatif</span><input ref={lastField} className="pj-input" defaultValue={lastName} autoComplete="family-name" autoCapitalize="words" maxLength={30} /></label>
+            <Button type="submit" tone="ball" wide>Continuer</Button>
           </form>
         ) : (
           <>

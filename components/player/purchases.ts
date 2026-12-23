@@ -16,7 +16,7 @@ const CANCELLED = 6777006;
 const REFUSED = 6778003;
 const DAY = 86_400_000;
 
-type Transaction = { transactionId?: string; verify(): Promise<void> };
+type Transaction = { transactionId?: string; products?: { id: string }[]; verify(): Promise<void> };
 type Receipt = { nativeData?: { appStoreReceipt?: string }; verify(): Promise<void> };
 type Offer = { id: string };
 type Product = { id: string; pricing?: { price?: string }; getOffer(): Offer | undefined };
@@ -86,14 +86,14 @@ async function validate(body: Body, done: (reply: object) => void) {
     settle("Le store n'a pas envoyé ton reçu. Rouvre l'app dans quelques minutes, l'accès s'activera tout seul.");
     return done({ ok: false, code: REFUSED, message: "reçu absent" });
   }
-  const res = await api<{ premium: boolean; pending: boolean }>("POST", "/api/app/premium", { platform: isApple() ? "apple" : "android", receipt });
+  const res = await api<{ premium: boolean; pending: boolean }>("POST", "/api/app/premium", { platform: isApple() ? "apple" : "android", receipt, intent: state.phase === "restoring" ? "restore" : "purchase" });
   if (!res.ok) {
-    settle(res.status === 400 ? res.error : "Ton paiement est bien passé, mais la vérification a échoué. Rouvre l'app dans quelques minutes, rien n'est perdu.");
+    settle(res.status === 400 ? res.error : state.phase === "restoring" ? "La vérification a échoué. Réessaie dans quelques minutes." : "Ton paiement est bien passé, mais la vérification a échoué. Rouvre l'app dans quelques minutes, rien n'est perdu.");
     return done({ ok: false, code: REFUSED, message: res.error });
   }
   const recorded = res.premium || !res.pending;
   if (res.premium) set({ granted: state.granted + 1 });
-  settle(res.premium ? null : res.pending ? "Le store n'a pas encore confirmé ton achat. L'accès s'activera tout seul." : "Aucun abonnement en cours sur ce compte.");
+  settle(res.premium ? null : res.pending ? "Le store n'a pas encore répondu. Réessaie dans quelques minutes." : "Aucun abonnement en cours sur ce compte.");
   done(recorded ? { ok: true, data: { id: body.id, latest_receipt: true, transaction: t, collection: [] } } : { ok: false, code: REFUSED, message: "à revérifier" });
 }
 
@@ -108,7 +108,7 @@ async function dailyCheck() {
   }
   const receipt = store?.localReceipts.find((r) => r.nativeData?.appStoreReceipt)?.nativeData?.appStoreReceipt;
   if (!receipt) return;
-  const res = await api<{ premium: boolean }>("POST", "/api/app/premium", { platform: "apple", receipt, check: true });
+  const res = await api<{ premium: boolean }>("POST", "/api/app/premium", { platform: "apple", receipt, intent: "check" });
   if (res.ok && res.premium) set({ granted: state.granted + 1 });
 }
 
@@ -130,6 +130,8 @@ export function startPurchases() {
     store.when()
       .productUpdated((p) => p.id === PRODUCT && p.pricing?.price && set({ price: p.pricing.price }))
       .approved((t) => {
+        // À chaque lancement, iOS annonce aussi l'app elle-même comme une transaction : seul l'abonnement compte
+        if (!t.products?.some((p) => p.id === PRODUCT)) return;
         if (state.phase === "buying") set({ phase: "checking" });
         clearTimeout(watchdog);
         if (state.phase !== "idle") {
@@ -151,7 +153,9 @@ export async function buyPremium() {
   if (!store || !offer) return set({ notice: "Le store n'est pas encore prêt. Réessaie dans quelques secondes." });
   set({ phase: "buying", notice: null });
   const error = await store.order(offer);
-  if (error) end(error.code === CANCELLED ? null : "L'achat n'a pas abouti. Rien n'a été débité.");
+  if (error) return end(error.code === CANCELLED ? null : "L'achat n'a pas abouti. Rien n'a été débité.");
+  // Achat soumis à l'accord d'un parent ou paiement différé : rien n'arrive tout de suite
+  if (state.phase === "buying") watchdog = setTimeout(() => end("Ton achat attend une validation du store. L'accès s'activera tout seul."), 25_000);
 }
 
 export async function restorePremium() {
