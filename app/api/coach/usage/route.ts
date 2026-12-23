@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
+import { COACH_DAILY_LIMIT as DAILY_LIMIT } from "@/lib/coach/limits";
 
-const DAILY_LIMIT = 5;
 
 export async function GET() {
   try {

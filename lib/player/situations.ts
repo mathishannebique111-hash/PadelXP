@@ -58,7 +58,7 @@ export const SITUATIONS: Situation[] = [
       { text: "Volée ferme le long de la ligne", ball: [[9.4, 16.8]] },
       { text: "Volée courte juste derrière le filet", ball: [[7.3, 11.2]] },
     ],
-    why: "Sous le filet, tu es obligé de lever la balle. Si tu attaques, tu leur offres une balle haute. Profonde et au milieu, elle les garde au fond.",
+    why: "Sous le filet, tu dois lever la balle. Si tu attaques, tu leur offres une balle haute. Profonde et au milieu, elle les garde au fond.",
     rule: "Balle basse : place-la. Balle haute : attaque-la.",
   },
   {
@@ -331,14 +331,14 @@ export const SITUATIONS: Situation[] = [
   },
   {
     id: "lobs-8", theme: "lobs", title: "Bien placé sous le lob",
-    text: "Tu es en place, équilibré, un peu devant ta ligne de service. L'adversaire de gauche surveille le centre.",
+    text: "Tu es en place et en équilibre, un peu devant ta ligne de service. L'adversaire de gauche surveille le centre.",
     me: [6.8, 5.6], mate: NET_L, opponents: [[3.8, 17.4], [7.2, 17.8]], ball: [6.6, 5.8],
     options: [
       { text: "Víbora vers la vitre latérale", ball: [[0.6, 16.8], [1.4, 18.8]] },
       { text: "Smash à plat au centre", ball: [[5, 15], [5, 19.8], [5, 14]] },
       { text: "Bandeja courte au milieu", ball: [[5, 14.6]], high: true },
     ],
-    why: "Équilibré, tu peux accélérer avec de l'effet. Vers la vitre latérale, la balle reste basse et l'éloigne du centre.",
+    why: "En équilibre, tu peux accélérer avec de l'effet. Vers la vitre latérale, la balle reste basse et l'éloigne du centre.",
     rule: "L'équilibre décide du coup, pas l'envie.",
   },
 

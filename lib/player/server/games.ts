@@ -2,12 +2,12 @@
  * Parties à venir : on propose un créneau, chacun prend sa place depuis le lien.
  */
 import { randomBytes } from "crypto";
-import { GAME_SIZE, parisDay, whenLabel } from "../rules";
+import { GAME_SIZE, parisDay, fullDateLabel } from "../rules";
 import type { GameCard, GamePlayer } from "../types";
 import { check, db, must, PlayerError } from "./context";
 import { newToken } from "./matches";
 import { push } from "./notify";
-import { cleanName, identity, PROFILE_FIELDS } from "./people";
+import { cleanName, identity, PROFILE_FIELDS, type PersonRef } from "./people";
 
 const FIELDS = `id, token, starts_at, place, status, creator_id, invited, game_players(id, user_id, guest_name, joined_at, profiles(${PROFILE_FIELDS}))`;
 
@@ -89,7 +89,7 @@ export async function createGame(userId: string, input: { startsAt: string; plac
     game,
     later: () => push(invited, {
       kind: "game", path: `/home?partie=${row.id}`, title: `${game.creatorName} te propose un match`,
-      message: `${capital(whenLabel(startsAt))}${place ? `, ${place}` : ""}. Tu viens ?`,
+      message: `${capital(fullDateLabel(startsAt))}${place ? `, ${place}` : ""}. Tu viens ?`,
     }),
   };
 }
@@ -122,7 +122,7 @@ export async function joinGame(token: string, who: { userId: string } | { name: 
     game, playerId, secret, spot,
     later: async () => {
       const missing = GAME_SIZE - game.players.length;
-      const when = whenLabel(row.starts_at);
+      const when = fullDateLabel(row.starts_at);
       if (missing === 0 && spot === GAME_SIZE) {
         const team = row.game_players.map((p) => p.user_id).filter((id) => id !== userId);
         await push(team, { kind: "game", path: `/home?partie=${row.id}`, title: "C'est complet !", message: `${player.name} prend la dernière place. Rendez-vous ${when}.` });
@@ -152,16 +152,59 @@ export async function leaveGame(token: string, who: { userId: string } | { playe
   const wasPlaying = before.players.some((p) => p.id === target.id);
   const next = wasPlaying ? before.substitutes[0] : undefined;
   const name = [...before.players, ...before.substitutes].find((p) => p.id === target.id)!.name;
-  const when = whenLabel(row.starts_at);
+  const when = fullDateLabel(row.starts_at);
   return {
     later: async () => {
       if (!wasPlaying) return;
       const promoted = row.game_players.find((p) => p.id === next?.id)?.user_id;
       await push([promoted], { kind: "game", path: `/home?partie=${row.id}`, title: "Une place s'est libérée", message: `Tu joues ${when} !` });
-      await push([row.creator_id === target.user_id ? null : row.creator_id], {
+      // Quand c'est l'organisateur qui se retire, tous les autres sont prévenus
+      const others = row.creator_id === target.user_id ? row.game_players.map((p) => p.user_id).filter((id) => id !== target.user_id && id !== promoted) : [row.creator_id];
+      await push(others, {
         kind: "game", path: `/home?partie=${row.id}`, title: `${name} ne vient plus`,
         message: next ? `${next.name} prend sa place.` : `Il manque un joueur ${when}. Relance ton groupe.`,
       });
+    },
+  };
+}
+
+/** L'organisateur inscrit un ami qui a dit oui de vive voix ou dans la conversation */
+export async function addPlayer(userId: string, id: string, ref: PersonRef): Promise<{ game: GameCard; later: () => Promise<void> }> {
+  const row = await ownGame(userId, id);
+  let who: { userId: string } | { name: string } = { name: ref.name ?? "" };
+  if (ref.key?.startsWith("u:")) {
+    // Seulement quelqu'un avec qui il a déjà joué : on n'inscrit pas un inconnu
+    const matches = must(await db().rpc("player_matches", { p_user: userId, p_limit: 300 }), "matchs") as { players: { key: string }[] }[];
+    if (!matches.some((m) => m.players.some((p) => p.key === ref.key))) throw new PlayerError("Envoie-lui plutôt le lien : vous n'avez pas encore joué ensemble.");
+    who = { userId: ref.key.slice(2) };
+  }
+  const joined = await joinGame(row.token, who);
+  const game = toCard((await fetchGame({ id }))!, userId);
+  return {
+    game,
+    later: async () => {
+      if (!("userId" in who)) return;
+      await push([who.userId], {
+        kind: "game", path: `/home?partie=${id}`, title: `${game.creatorName} compte sur toi`,
+        message: joined.spot > GAME_SIZE ? `Tu es en attente pour le match prévu ${fullDateLabel(row.starts_at)}.` : `Match ${fullDateLabel(row.starts_at)}${row.place ? `, ${row.place}` : ""}. Un empêchement ? Dis-le dans l'app.`,
+      });
+    },
+  };
+}
+
+export async function removePlayer(userId: string, id: string, playerId: string): Promise<{ game: GameCard; later: () => Promise<void> }> {
+  const row = await ownGame(userId, id);
+  const target = row.game_players.find((p) => p.id === playerId);
+  if (!target || target.user_id === userId) throw new PlayerError("Ce joueur n'est pas dans la partie.");
+  const before = toCard(row, userId);
+  check(await db().from("game_players").delete().eq("id", playerId), "retrait d'un joueur");
+  return {
+    game: toCard({ ...row, game_players: row.game_players.filter((p) => p.id !== playerId) }, userId),
+    later: async () => {
+      const when = fullDateLabel(row.starts_at);
+      await push([target.user_id], { kind: "game", path: "/home", title: "Changement de joueurs", message: `${before.creatorName} ne compte plus sur toi pour le match prévu ${when}.` });
+      const promoted = before.players.some((p) => p.id === playerId) ? row.game_players.find((p) => p.id === before.substitutes[0]?.id)?.user_id : null;
+      await push([promoted], { kind: "game", path: `/home?partie=${row.id}`, title: "Une place s'est libérée", message: `Tu joues ${when} !` });
     },
   };
 }
@@ -184,7 +227,7 @@ export async function updateGame(userId: string, id: string, input: { startsAt: 
     later: async () => {
       if (!changed) return;
       await push(row.game_players.map((p) => p.user_id).filter((u) => u !== userId), {
-        kind: "game", path: `/home?partie=${id}`, title: "Votre match change", message: `Nouveau rendez-vous : ${whenLabel(startsAt)}${place ? `, ${place}` : ""}.`,
+        kind: "game", path: `/home?partie=${id}`, title: "Votre match change", message: `Nouveau rendez-vous : ${fullDateLabel(startsAt)}${place ? `, ${place}` : ""}.`,
       });
     },
   };
@@ -197,7 +240,7 @@ export async function cancelGame(userId: string, id: string): Promise<{ later: (
     later: async () => {
       if (Date.parse(row.starts_at) < Date.now()) return;
       await push(row.game_players.map((p) => p.user_id).filter((u) => u !== userId), {
-        kind: "game", path: "/home", title: "Match annulé", message: `Le match prévu ${whenLabel(row.starts_at)} n'aura pas lieu.`,
+        kind: "game", path: "/home", title: "Match annulé", message: `Le match prévu ${fullDateLabel(row.starts_at)} n'aura pas lieu.`,
       });
     },
   };

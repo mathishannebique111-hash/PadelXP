@@ -4,7 +4,6 @@ import { useState, useEffect } from "react";
 import Image from "next/image";
 import { logger } from '@/lib/logger';
 import { toast } from "sonner";
-import { activatePremium } from "@/app/actions/premium";
 import { Calendar, PartyPopper, Trophy, X, AlertCircle, Clock, Loader2, Sparkles, ArrowRight, CheckCircle2, XCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 

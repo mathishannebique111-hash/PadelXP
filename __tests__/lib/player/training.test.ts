@@ -2,7 +2,7 @@
 import { buildPlan } from "@/lib/player/plan";
 import { addDays } from "@/lib/player/rules";
 import { optionOrder, SITUATIONS, THEMES } from "@/lib/player/situations";
-import { dayNumber, nextPractice, situationOfDay, themeStats, weakestTheme } from "@/lib/player/training";
+import { dayNumber, nextPractice, sharedSituation, situationOfDay, themeStats, weakestTheme } from "@/lib/player/training";
 import type { TrainingAnswer } from "@/lib/player/types";
 
 const answer = (situationId: string, correct: boolean, day = "2026-12-24"): TrainingAnswer => ({ day, situationId, correct, choice: correct ? 0 : 1, isDaily: false });
@@ -39,8 +39,16 @@ describe("situation du jour", () => {
     const days = Array.from({ length: SITUATIONS.length }, (_, i) => situationOfDay(addDays("2026-12-24", i)));
     expect(new Set(days.map((s) => s.id)).size).toBe(SITUATIONS.length);
     for (let i = 1; i < days.length; i++) expect(days[i].theme).not.toBe(days[i - 1].theme);
-    expect(dayNumber("2026-12-24")).toBe(1);
-    expect(situationOfDay("2026-12-01")).toBeTruthy();
+    expect(dayNumber("2026-12-24")).toBe(24);
+    expect(situationOfDay("2025-01-01")).toBeTruthy();
+  });
+});
+
+describe("situation partagée", () => {
+  test("le lien d'un jour montre toujours la même situation, jamais une future", () => {
+    expect(sharedSituation("24", "2026-12-24")).toBe(situationOfDay("2026-12-24"));
+    expect(sharedSituation("20", "2026-12-24")).toBe(situationOfDay("2026-12-20"));
+    for (const n of ["25", "0", "-1", "abc", "1.5", ""]) expect(sharedSituation(n, "2026-12-24")).toBeNull();
   });
 });
 

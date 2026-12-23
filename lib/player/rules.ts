@@ -2,7 +2,7 @@
  * Règles du jeu de l'app joueur : scores, points, jours, série.
  * Uniquement des fonctions pures, testées dans __tests__/lib/player.
  */
-import type { MatchCard, MatchPlayer, PlayerIdentity } from "./types";
+import type { CircleRow, MatchCard, MatchPlayer, PlayerIdentity } from "./types";
 
 export const POINTS = { win: 10, loss: 3 } as const;
 export const GAME_SIZE = 4;
@@ -10,7 +10,6 @@ export const GAME_SIZE = 4;
 export const AUTO_CONFIRM_HOURS = 72;
 /** L'essai Premium est offert une fois, au 3e match confirmé */
 export const TRIAL = { afterMatches: 3, days: 14 } as const;
-export const FREE_HISTORY = 5;
 
 // ------------------------------------------------------------
 // Scores
@@ -119,9 +118,9 @@ export function shortName(p: Pick<PlayerIdentity, "firstName" | "lastName">, amo
 }
 
 /** « Léa », « Léa et Hugo », « Léa, Hugo et Inès » */
-export function listNames(names: string[]): string {
+export function listNames(names: string[], word: "et" | "ou" = "et"): string {
   if (names.length < 2) return names[0] ?? "";
-  return `${names.slice(0, -1).join(", ")} et ${names[names.length - 1]}`;
+  return `${names.slice(0, -1).join(", ")} ${word} ${names[names.length - 1]}`;
 }
 
 export type Tally = { wins: number; losses: number };
@@ -135,7 +134,8 @@ export function duelWith(matches: MatchCard[], myKey: string, otherKey: string) 
   const views = matches.filter((m) => m.status === "confirmed").map((m) => viewMatch(m, myKey)).filter((v): v is MatchView => !!v);
   const against = views.filter((v) => v.opponents.some((o) => o.key === otherKey));
   const together = views.filter((v) => v.mate?.key === otherKey);
-  return { against: count(against), together: count(together), recent: [...against, ...together].sort((a, b) => b.match.playedAt.localeCompare(a.match.playedAt)).slice(0, 5) };
+  const recent = [...against, ...together].map((v) => v.match).sort((a, b) => b.playedAt.localeCompare(a.playedAt)).slice(0, 5);
+  return { against: count(against), together: count(together), recent };
 }
 
 export type PersonTally = Tally & { player: PlayerIdentity };
@@ -176,12 +176,27 @@ export function addDays(day: string, n: number): string {
   return new Date(Date.parse(`${day}T12:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
 }
 
-/** Instant où commence un jour à Paris (décalage de 1 h en hiver, 2 h en été) */
-export function parisMidnight(day: string): Date {
-  const utc = new Date(`${day}T00:00:00Z`);
-  const offset = Number(new Intl.DateTimeFormat("en-GB", { timeZone: PARIS, hour: "2-digit", hourCycle: "h23" }).format(utc));
-  return new Date(utc.getTime() - offset * 3_600_000);
+/** Heure lue sur une horloge à Paris, exprimée comme si elle était en UTC */
+function parisClock(date: Date): number {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", { timeZone: PARIS, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(date).map((x) => [x.type, x.value]),
+  );
+  return Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00Z`);
 }
+
+/** Instant où une horloge à Paris affiche ce jour et cette heure (« 19:30 »), été comme hiver */
+export function parisTime(day: string, time: string): Date {
+  const wanted = Date.parse(`${day}T${time}:00Z`);
+  let at = wanted;
+  // Deux passages : le décalage peut changer entre l'estimation et l'heure exacte
+  for (let i = 0; i < 2; i++) at -= parisClock(new Date(at)) - wanted;
+  return new Date(at);
+}
+
+export const parisMidnight = (day: string) => parisTime(day, "00:00");
+/** « 19:30 » à Paris */
+export const parisHour = (iso: string) => new Date(parisClock(new Date(iso))).toISOString().slice(11, 16);
 
 export function monthRange(day: string, shift = 0): { from: Date; to: Date; label: string } {
   const [y, m] = day.split("-").map(Number);
@@ -221,6 +236,9 @@ export function whenLabel(iso: string, now: Date = new Date()): string {
   return `${label} à ${hour}`;
 }
 
+/** Date complète, toujours juste même lue le lendemain : « jeudi 24 déc. à 19 h » */
+export const fullDateLabel = (iso: string) => whenLabel(iso, new Date(0));
+
 export function dayLabel(iso: string, now: Date = new Date()): string {
   const day = parisDay(new Date(iso));
   const today = parisDay(now);
@@ -230,11 +248,55 @@ export function dayLabel(iso: string, now: Date = new Date()): string {
 }
 
 // ------------------------------------------------------------
+// Classement
+// ------------------------------------------------------------
+type Scored = { key: string; wins: number; losses: number; points: number };
+
+/** Rang affiché : les ex æquo partagent la même place, et on n'est classé qu'après un premier match */
+export function rankOf(rows: Scored[], key: string): number | null {
+  const me = rows.find((r) => r.key === key);
+  if (!me || me.wins + me.losses === 0) return null;
+  return 1 + rows.filter((r) => r.points > me.points || (r.points === me.points && r.wins > me.wins)).length;
+}
+
+/** « Encore 2 victoires et tu passes devant Léa » */
+export function gapLine(rows: CircleRow[], key: string): string | null {
+  const me = rows.find((r) => r.key === key);
+  const rank = rankOf(rows, key);
+  if (!me || !rank) return null;
+  const wins = (points: number) => Math.floor(points / POINTS.win) + 1;
+  if (rank > 1) {
+    const ahead = rows.filter((r) => r.key !== key && rankOf(rows, r.key) !== null && (rankOf(rows, r.key) as number) < rank).pop();
+    if (!ahead) return null;
+    const n = wins(ahead.points - me.points);
+    return `Encore ${n} victoire${n > 1 ? "s" : ""} et tu passes devant ${shortName(ahead, rows)}`;
+  }
+  const chaser = rows.filter((r) => r.key !== key && r.wins + r.losses > 0)[0];
+  if (!chaser) return null;
+  const n = wins(me.points - chaser.points);
+  return `${shortName(chaser, rows)} te passe devant en ${n} victoire${n > 1 ? "s" : ""}`;
+}
+
+// ------------------------------------------------------------
 // Messages à partager
 // ------------------------------------------------------------
-export function gameMessage(startsAt: string, place: string | null, missing: number, url: string, now?: Date): string {
+/** « de décembre », « d'avril » */
+export const ofMonth = (label: string) => (/^[aeiouyâéèê]/i.test(label) ? `d'${label}` : `de ${label}`);
+
+export function rankingMessage(label: string, rows: CircleRow[], url: string): string {
+  const played = rows.filter((r) => rankOf(rows, r.key) !== null).slice(0, 10);
+  const lines = played.map((r) => `${rankOf(rows, r.key)}. ${shortName(r, rows)}, ${r.points} pts`);
+  return [`Notre classement padel ${ofMonth(label)} :`, ...lines, `On note nos matchs ici : ${url}`].join("\n");
+}
+
+/** Pour un ami sans compte : ses matchs sont déjà là, il n'a plus qu'à les récupérer */
+export function claimMessage(name: string, matches: number, url: string): string {
+  return `${name}, ${matches > 1 ? `tes ${matches} derniers matchs avec nous sont déjà notés` : "ton dernier match avec nous est déjà noté"} sur PadelXP. Récupère ${matches > 1 ? "les" : "le"} ici : ${url}`.replace("Récupère les", "Récupère-les").replace("Récupère le ", "Récupère-le ");
+}
+
+export function gameMessage(startsAt: string, place: string | null, missing: number, url: string): string {
   const seats = missing <= 0 ? "C'est complet, mais tu peux être remplaçant" : missing === 1 ? "Il manque 1 joueur" : `Il manque ${missing} joueurs`;
-  return `Padel ${whenLabel(startsAt, now)}${place ? `, ${place}` : ""}. ${seats} : ${url}`;
+  return `Padel ${fullDateLabel(startsAt)}${place ? `, ${place}` : ""}. ${seats} : ${url}`;
 }
 
 export function scoreMessage(view: MatchView, url: string): string {

@@ -41,6 +41,29 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: true,
   },
   productionBrowserSourceMaps: false,
+  // Anciennes pages joueur : masquées, pas supprimées. Leurs adresses (favoris, emails, notifications) mènent à l'écran équivalent.
+  async redirects() {
+    const to = (source: string, destination: string) => ({ source, destination, permanent: false });
+    return [
+      to('/club', '/home?onglet=classement'),
+      to('/match/new', '/home?ecran=score'),
+      to('/match/submit', '/home?ecran=score'),
+      to('/club/:slug/enregistrer-match', '/home?ecran=score'),
+      to('/matches/confirm', '/home'),
+      to('/coach', '/home?ecran=coach'),
+      to('/premium', '/home?ecran=premium'),
+      to('/badges', '/home'),
+      to('/challenges', '/home'),
+      to('/boost/:path*', '/home'),
+      to('/reviews', '/home'),
+      to('/players/:id', '/home?joueur=:id'),
+      to('/settings', '/home?ecran=moi'),
+      to('/settings/profile', '/home?ecran=profil'),
+      to('/settings/delete', '/home?ecran=profil'),
+      to('/settings/support', '/home?ecran=aide'),
+      to('/settings/:path*', '/home?ecran=moi'),
+    ];
+  },
   async headers() {
     const isDev = process.env.NODE_ENV === 'development';
 

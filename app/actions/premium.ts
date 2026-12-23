@@ -1,7 +1,6 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
-import { revalidatePath } from "next/cache";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { logger } from "@/lib/logger";
 
@@ -14,50 +13,6 @@ import Stripe from "stripe";
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "", {
     apiVersion: "2025-10-29.clover",
 });
-
-export async function activatePremium() {
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-
-    if (!user) throw new Error("Unauthorized");
-
-    try {
-        const { error } = await supabaseAdmin
-            .from("profiles")
-            .update({ is_premium: true })
-            .eq("id", user.id);
-
-        if (error) {
-            logger.error("Error updating profile:", error);
-            throw error;
-        }
-
-        // VERIFICATION: Read back the value
-        const { data: check } = await supabaseAdmin
-            .from("profiles")
-            .select("is_premium")
-            .eq("id", user.id)
-            .single();
-
-        logger.info(`[activatePremium] VERIFICATION for ${user.id}: is_premium is now ${check?.is_premium}`);
-
-        if (!check?.is_premium) {
-            logger.error(`[activatePremium] CRITICAL: Update appeared successful but read-back returned false!`);
-            return { success: true, verified: false, warning: "DB Update not persisted immediately" };
-        }
-
-        logger.info(`[activatePremium] Successfully updated is_premium to true for user ${user.id}`);
-
-        revalidatePath("/home");
-        revalidatePath("/challenges");
-        revalidatePath("/badges");
-        revalidatePath("/dashboard");
-        return { success: true, verified: true };
-    } catch (error) {
-        logger.error("Error activating premium:", error);
-        return { success: false, error: "Failed to activate premium" };
-    }
-}
 
 export async function createPremiumCheckoutSession(returnPath: string = "/home") {
     try {
@@ -88,7 +43,7 @@ export async function createPremiumCheckoutSession(returnPath: string = "/home")
             ],
             mode: "subscription",
             success_url: `${siteUrl}${normalizedReturnPath}?premium_success=true`,
-            cancel_url: `${siteUrl}/premium`,
+            cancel_url: `${siteUrl}/home?ecran=premium`,
             subscription_data: {
                 metadata: {
                     userId: user.id,

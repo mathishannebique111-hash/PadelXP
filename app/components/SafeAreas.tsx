@@ -61,6 +61,13 @@ export default function SafeAreas() {
     const forceSafeAreaColor = async () => {
       if (typeof window === 'undefined' || !isApp) return;
 
+      // Nouvelle app joueur : le haut prend la couleur du bandeau, le bas reste blanc
+      const chrome = document.querySelector<HTMLElement>('[data-chrome]')?.dataset.chrome;
+      if (chrome) {
+        topColor = chrome;
+        bottomColor = '#ffffff';
+      }
+
       try {
         // 1. Gestion iOS (Message natif pour le plugin Swift personnalisé)
         if (platform === 'ios') {
@@ -75,11 +82,11 @@ export default function SafeAreas() {
           // Barre de statut (Haut)
           if (StatusBar) {
             await StatusBar.setBackgroundColor({ color: topColor });
-            await StatusBar.setStyle({ style: isBlackPage ? Style.Dark : Style.Light });
+            await StatusBar.setStyle({ style: isBlackPage || chrome ? Style.Dark : Style.Light });
           }
           // Barre de navigation (Bas)
           if (NavigationBar) {
-            await NavigationBar.setNavigationBarColor({ color: bottomColor });
+            await NavigationBar.setNavigationBarColor({ color: bottomColor, darkButtons: !!chrome });
           }
         }
       } catch (e) {

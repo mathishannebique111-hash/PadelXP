@@ -5,7 +5,6 @@ import { Lock, Loader2 } from "lucide-react";
 import { logger } from "@/lib/logger";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { activatePremium } from "@/app/actions/premium";
 
 export default function PremiumBadgeOverlay({ isObtained }: { isObtained: boolean }) {
     const [claiming, setClaiming] = useState(false);

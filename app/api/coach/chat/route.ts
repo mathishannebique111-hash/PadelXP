@@ -6,9 +6,9 @@ import OpenAI from "openai";
 import { buildSystemPrompt } from "@/lib/coach/system-prompt";
 import { loadPlayerContext } from "@/lib/coach/player-context";
 import { getCoachName } from "@/lib/coach/coach-names";
+import { COACH_DAILY_LIMIT as DAILY_LIMIT } from "@/lib/coach/limits";
 import { logger } from "@/lib/logger";
 
-const DAILY_LIMIT = 5;
 const MAX_HISTORY_MESSAGES = 20;
 
 function getAdmin() {

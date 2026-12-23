@@ -1,42 +1,22 @@
-import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
-import OnboardingWizard from "@/components/onboarding/OnboardingWizard";
-import HideSplashScreen from "@/components/HideSplashScreen";
+import { Welcome } from "@/components/player/auth/Welcome";
+import { playerFonts } from "@/components/player/fonts";
+import { db } from "@/lib/player/server/context";
+import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
 export default async function PlayerOnboardingPage() {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const { data } = await supabase.auth.getUser();
+  if (!data.user) redirect("/login");
 
-  if (!user) {
-    redirect("/login");
-  }
+  const { data: row } = await db().from("profiles").select("has_completed_onboarding, is_admin, first_name, last_name").eq("id", data.user.id).maybeSingle();
+  const profile = row as { has_completed_onboarding: boolean | null; is_admin: boolean | null; first_name: string | null; last_name: string | null } | null;
+  if (profile?.is_admin) redirect("/admin/messages");
+  if (profile?.has_completed_onboarding) redirect("/home");
 
-  // Vérifier si l'utilisateur a déjà complété l'onboarding
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("has_completed_onboarding, is_admin")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  // Si l'utilisateur est admin, rediriger vers l'interface admin (pas d'onboarding)
-  if (profile?.is_admin) {
-    redirect("/admin/messages");
-  }
-
-  // Si l'onboarding est déjà complété, rediriger vers /home
-  if (profile?.has_completed_onboarding) {
-    redirect("/home");
-  }
-
-  return (
-    <>
-      <HideSplashScreen />
-      <div className="fixed inset-0 bg-gradient-to-b from-blue-950 via-black to-black -z-10" />
-      <div className="min-h-screen relative">
-        <OnboardingWizard />
-      </div>
-    </>
-  );
+  // Nom déjà connu (compte Google, ancienne inscription) : proposé, modifiable
+  const [first = "", ...rest] = String(data.user.user_metadata?.full_name ?? data.user.user_metadata?.name ?? "").trim().split(/\s+/);
+  return <Welcome fonts={playerFonts} first={profile?.first_name ?? first} last={profile?.last_name ?? rest.join(" ")} />;
 }

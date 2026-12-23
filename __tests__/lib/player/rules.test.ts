@@ -1,9 +1,9 @@
 /** @jest-environment node */
 import {
   addDays, duelWith, gameMessage, isValidSet, listNames, monthRange, parisDay, parisMidnight, peopleStats, resolveMatch,
-  scoreFor, scoreMessage, setFrom, shortName, streakOf, superTieBreakFrom, viewMatch, weekOf, whenLabel,
+  claimMessage, gapLine, ofMonth, parisHour, parisTime, rankingMessage, rankOf, scoreFor, scoreMessage, setFrom, shortName, streakOf, superTieBreakFrom, viewMatch, weekOf, whenLabel,
 } from "@/lib/player/rules";
-import type { MatchCard, MatchPlayer } from "@/lib/player/types";
+import type { CircleRow, MatchCard, MatchPlayer } from "@/lib/player/types";
 
 const player = (key: string, firstName: string, team: 1 | 2, answer: boolean | null = null, lastName = ""): MatchPlayer => ({
   key, firstName, lastName, team, answer, avatar: null, level: 5, delta: null, levelAfter: null,
@@ -115,6 +115,14 @@ describe("jours en heure de Paris", () => {
     expect(monthRange("2027-01-05", -1).label).toBe("décembre");
   });
 
+  test("heure choisie : la même pour tout le monde, été comme hiver et les jours de changement", () => {
+    expect(parisTime("2026-12-24", "19:30").toISOString()).toBe("2026-12-24T18:30:00.000Z");
+    expect(parisTime("2026-07-14", "19:30").toISOString()).toBe("2026-07-14T17:30:00.000Z");
+    expect(parisTime("2027-03-28", "10:00").toISOString()).toBe("2027-03-28T08:00:00.000Z");
+    expect(parisTime("2026-10-25", "10:00").toISOString()).toBe("2026-10-25T09:00:00.000Z");
+    for (const day of ["2026-12-24", "2027-03-28", "2026-10-25"]) for (const h of ["07:00", "12:30", "22:30"]) expect(parisHour(parisTime(day, h).toISOString())).toBe(h);
+  });
+
   test("série : elle tient tant que la journée n'est pas finie", () => {
     expect(streakOf(["2026-12-22", "2026-12-23", "2026-12-24"], "2026-12-24")).toBe(3);
     expect(streakOf(["2026-12-22", "2026-12-23"], "2026-12-24")).toBe(2);
@@ -137,12 +145,34 @@ describe("jours en heure de Paris", () => {
   });
 });
 
+describe("classement", () => {
+  const row = (key: string, firstName: string, wins: number, losses: number): CircleRow => ({ key, firstName, lastName: "", avatar: null, level: null, wins, losses, points: wins * 10 + losses * 3 });
+  const rows = [row("a", "Léa", 4, 0), row("b", "Tom", 2, 1), row("c", "Inès", 2, 1), row("d", "Hugo", 0, 1), row("e", "Nora", 0, 0)];
+
+  test("les ex æquo partagent la place, sans match on n'est pas classé", () => {
+    expect(rows.map((r) => rankOf(rows, r.key))).toEqual([1, 2, 2, 4, null]);
+    expect(rankOf(rows, "inconnu")).toBeNull();
+  });
+  test("ce qu'il manque pour passer devant", () => {
+    expect(gapLine(rows, "b")).toBe("Encore 2 victoires et tu passes devant Léa");
+    expect(gapLine(rows, "d")).toMatch(/^Encore 3 victoires et tu passes devant (Tom|Inès)$/);
+    expect(gapLine(rows, "a")).toBe("Tom te passe devant en 2 victoires");
+    expect(gapLine(rows, "e")).toBeNull();
+    expect(gapLine([rows[0]], "a")).toBeNull();
+  });
+  test("messages pour le groupe et pour un ami sans compte", () => {
+    expect(ofMonth("avril")).toBe("d'avril");
+    expect(rankingMessage("octobre", rows, "u")).toBe("Notre classement padel d'octobre :\n1. Léa, 40 pts\n2. Tom, 23 pts\n2. Inès, 23 pts\n4. Hugo, 3 pts\nOn note nos matchs ici : u");
+    expect(claimMessage("Hugo", 1, "u")).toBe("Hugo, ton dernier match avec nous est déjà noté sur PadelXP. Récupère-le ici : u");
+    expect(claimMessage("Hugo", 3, "u")).toBe("Hugo, tes 3 derniers matchs avec nous sont déjà notés sur PadelXP. Récupère-les ici : u");
+  });
+});
+
 describe("messages partagés", () => {
-  const now = new Date("2026-12-23T10:00:00Z");
-  test("invitation", () => {
-    expect(gameMessage("2026-12-24T18:00:00Z", "Padel Square", 2, "https://x/1", now)).toBe("Padel demain à 19 h, Padel Square. Il manque 2 joueurs : https://x/1");
-    expect(gameMessage("2026-12-24T18:00:00Z", null, 1, "u", now)).toContain("Il manque 1 joueur ");
-    expect(gameMessage("2026-12-24T18:00:00Z", null, 0, "u", now)).toContain("remplaçant");
+  test("invitation : la date reste juste même lue le lendemain", () => {
+    expect(gameMessage("2026-12-24T18:00:00Z", "Padel Square", 2, "https://x/1")).toMatch(/^Padel jeudi 24 déc\.? à 19 h, Padel Square\. Il manque 2 joueurs : https:\/\/x\/1$/);
+    expect(gameMessage("2026-12-24T18:00:00Z", null, 1, "u")).toContain("Il manque 1 joueur ");
+    expect(gameMessage("2026-12-24T18:00:00Z", null, 0, "u")).toContain("remplaçant");
   });
   test("score, du côté de celui qui envoie", () => {
     expect(scoreMessage(viewMatch(match(), "u:a")!, "u")).toBe("Camille et Inès ont battu Léa et Hugo : 6-4 3-6 10-7. Tu confirmes ? u");

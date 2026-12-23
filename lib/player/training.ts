@@ -2,14 +2,15 @@
  * Situation du jour et entraînement.
  * Tout le monde reçoit la même situation le même jour : on peut donc comparer dans sa bande.
  */
+import { addDays, parisDay } from "./rules";
 import { SITUATIONS, THEMES, type Situation, type ThemeKey } from "./situations";
 import type { TrainingAnswer } from "./types";
 
-const FIRST_DAY = Date.parse("2026-12-24T12:00:00Z");
+const FIRST_DAY = "2026-12-01";
 
 /** Numéro du jour, pour l'affichage (« n° 12 ») et le choix de la situation */
 export function dayNumber(day: string): number {
-  return Math.round((Date.parse(`${day}T12:00:00Z`) - FIRST_DAY) / 86_400_000) + 1;
+  return Math.round((Date.parse(day) - Date.parse(FIRST_DAY)) / 86_400_000) + 1;
 }
 
 /**
@@ -20,6 +21,12 @@ export function situationOfDay(day: string): Situation {
   const n = SITUATIONS.length;
   const i = (((dayNumber(day) - 1) * 11) % n + n) % n;
   return SITUATIONS[i];
+}
+
+/** Situation d'un lien partagé (/p/situation/12) : celle du jour ou d'un jour passé, jamais une future */
+export function sharedSituation(n: string, today = parisDay()): Situation | null {
+  const number = /^\d{1,5}$/.test(n) ? Number(n) : 0;
+  return number >= 1 && number <= dayNumber(today) ? situationOfDay(addDays(FIRST_DAY, number - 1)) : null;
 }
 
 export const findSituation = (id: string) => SITUATIONS.find((s) => s.id === id) ?? null;

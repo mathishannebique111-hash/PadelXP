@@ -165,8 +165,18 @@ async function remember(userId: string, platform: Platform, originalId: string, 
 
 export type Activation = { premium: boolean; /** true quand la vérification devra être refaite */ pending: boolean };
 
-export async function activatePurchase(userId: string, platform: Platform, receipt: string): Promise<Activation> {
+/**
+ * `silent` : simple vérification au lancement de l'app, sans achat en cours. Elle retrouve un abonnement
+ * renouvelé, mais n'ouvre jamais d'accès provisoire.
+ */
+export async function activatePurchase(userId: string, platform: Platform, receipt: string, silent = false): Promise<Activation> {
+  if (silent) {
+    const { data } = await db().from("profiles").select("payment_method").eq("id", userId).maybeSingle();
+    const method = (data as { payment_method: string | null } | null)?.payment_method ?? "";
+    if (!method.startsWith(platform)) return { premium: await playerIsPremium(userId), pending: false };
+  }
   const verdict = await verify(platform, receipt);
+  if (silent && verdict.state !== "active") return { premium: await playerIsPremium(userId), pending: false };
   switch (verdict.state) {
     case "active":
       await remember(userId, platform, verdict.originalId, receipt, verdict.expiresAt);

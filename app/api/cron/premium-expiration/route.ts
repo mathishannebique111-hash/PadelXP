@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { isCronAllowed } from "@/lib/cron-auth";
 import { logger } from "@/lib/logger";
+import { refreshPurchases } from "@/lib/player/server/premium";
 
 export const dynamic = "force-dynamic";
 
@@ -9,11 +11,7 @@ export const dynamic = "force-dynamic";
  * Tourne quotidiennement. Vérifie premium_until < maintenant.
  */
 export async function GET(req: Request) {
-  const isVercelCron = req.headers.get("x-vercel-cron") === "1";
-  const authToken = req.headers.get("authorization")?.replace("Bearer ", "");
-  const isManualAuthorized = authToken === process.env.CRON_SECRET || authToken === process.env.SUBSCRIPTION_CRON_SECRET;
-
-  if (!isVercelCron && !isManualAuthorized) {
+  if (!isCronAllowed(req)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -22,6 +20,12 @@ export async function GET(req: Request) {
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
     { auth: { autoRefreshToken: false, persistSession: false } }
   );
+
+  // Prolonge d'abord les abonnements renouvelés auprès d'Apple et de Google
+  const purchases = await refreshPurchases().catch((error: Error) => {
+    logger.error("[cron/premium-expiration] renouvellements", { error: error.message });
+    return null;
+  });
 
   try {
     const now = new Date().toISOString();
@@ -41,7 +45,7 @@ export async function GET(req: Request) {
 
     if (!expiredUsers || expiredUsers.length === 0) {
       logger.info("[cron/premium-expiration] No expired premiums found");
-      return NextResponse.json({ expired: 0 });
+      return NextResponse.json({ expired: 0, purchases });
     }
 
     logger.info(`[cron/premium-expiration] Found ${expiredUsers.length} expired premium users`);
@@ -69,7 +73,7 @@ export async function GET(req: Request) {
       }
     }
 
-    return NextResponse.json({ expired: expiredUsers.length, deactivated });
+    return NextResponse.json({ expired: expiredUsers.length, deactivated, purchases });
   } catch (err) {
     logger.error("[cron/premium-expiration] Unexpected error", { error: (err as Error).message });
     return NextResponse.json({ error: "Internal error" }, { status: 500 });

@@ -74,6 +74,10 @@ export type Snapshot = {
     premium: boolean;
     premiumUntil: string | null;
     premiumSource: "trial" | "subscription" | "gift" | null;
+    /** Matchs confirmés restants avant l'essai offert, ou null s'il a déjà servi */
+    trialIn: number | null;
+    /** Code à donner à un ami : 15 jours de Premium pour chacun */
+    referralCode: string | null;
   };
   games: GameCard[];
   matches: MatchCard[];

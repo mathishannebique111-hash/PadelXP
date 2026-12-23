@@ -1,7 +1,7 @@
 /** Fiches joueurs, préparation d'un match, statistiques, classement du club, profil */
 import { calculatePlayerLeaderboard } from "@/lib/utils/player-leaderboard-utils";
 import { isNoteTag, type NoteTag } from "../plan";
-import { duelWith, FREE_HISTORY, monthRange, parisDay, viewMatch, type Tally } from "../rules";
+import { duelWith, monthRange, parisDay, peopleStats, viewMatch, type PersonTally, type Tally } from "../rules";
 import type { MatchCard, PlayerIdentity } from "../types";
 import { check, db, must, PlayerError } from "./context";
 import { gameByToken } from "./games";
@@ -86,10 +86,10 @@ export async function gamePlan(userId: string, token: string): Promise<{ locked:
   return { locked: false, players };
 }
 
-/** Historique : complet en Premium, 5 derniers matchs sinon */
-export async function history(userId: string): Promise<{ premium: boolean; total: number; matches: MatchCard[] }> {
+/** Tous les matchs du joueur (gratuit) et ses bilans par joueur (Premium) */
+export async function history(userId: string): Promise<{ matches: MatchCard[]; people: { partners: PersonTally[]; opponents: PersonTally[] } | null }> {
   const [matches, premium] = await Promise.all([matchesOf(userId, 300), playerIsPremium(userId)]);
-  return { premium, total: matches.length, matches: premium ? matches : matches.slice(0, FREE_HISTORY) };
+  return { matches, people: premium ? peopleStats(matches, `u:${userId}`) : null };
 }
 
 export type ClubRow = { key: string; name: string; avatar: string | null; level: number | null; wins: number; losses: number; points: number; rank: number };
@@ -118,12 +118,24 @@ export async function clubRanking(userId: string): Promise<{ club: { name: strin
   };
 }
 
+/** Rejoindre son club avec son code d'invitation */
+export async function joinClub(userId: string, code: string): Promise<{ club: string }> {
+  const wanted = code.trim().toUpperCase();
+  const pattern = wanted.replace(/[\\%_]/g, "\\$&");
+  const found = must(await db().from("clubs").select("id, name, slug, code_invitation").ilike("code_invitation", pattern).limit(1), "clubs") as { id: string; name: string; slug: string | null }[];
+  const club = found[0];
+  if (!club) throw new PlayerError("Ce code ne correspond à aucun club.");
+  check(await db().from("profiles").update({ club_id: club.id, club_slug: club.slug }).eq("id", userId), "club du joueur");
+  check(await db().from("user_clubs").upsert({ user_id: userId, club_id: club.id, role: "principal", joined_at: new Date().toISOString() }, { onConflict: "user_id,club_id" }), "adhésion au club");
+  return { club: club.name };
+}
+
 export const LEVELS = [2, 3.5, 5, 6.5, 8] as const;
 
 export async function updateProfile(userId: string, input: { firstName?: string; lastName?: string; side?: "left" | "right" | "indifferent" | null; level?: number }): Promise<void> {
   const patch: Record<string, unknown> = {};
-  const { data } = await db().from("profiles").select("first_name, last_name, matchs_joues").eq("id", userId).single();
-  const now = data as { first_name: string | null; last_name: string | null; matchs_joues: number | null };
+  const { data } = await db().from("profiles").select("first_name, last_name, matchs_joues").eq("id", userId).maybeSingle();
+  const now = (data ?? { first_name: null, last_name: null, matchs_joues: 0 }) as { first_name: string | null; last_name: string | null; matchs_joues: number | null };
   if (input.firstName !== undefined || input.lastName !== undefined) {
     const first = cleanName(input.firstName ?? now.first_name ?? "");
     const last = cleanName(input.lastName ?? now.last_name ?? "");
@@ -137,5 +149,7 @@ export async function updateProfile(userId: string, input: { firstName?: string;
     if (!(LEVELS as readonly number[]).includes(input.level)) throw new PlayerError("Niveau inconnu.");
     patch.niveau_padel = input.level;
   }
-  if (Object.keys(patch).length) check(await db().from("profiles").update(patch).eq("id", userId), "profil");
+  if (!Object.keys(patch).length) return;
+  // À la première visite, la ligne du profil n'existe pas toujours
+  check(data ? await db().from("profiles").update(patch).eq("id", userId) : await db().from("profiles").insert({ id: userId, ...patch }), "profil");
 }

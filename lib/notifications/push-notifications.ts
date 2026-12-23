@@ -7,7 +7,8 @@ export class PushNotificationsService {
     private static supabase = createClient();
     private static isInitialized = false;
 
-    static async initialize(userId: string) {
+    /** `ask: false` : ne montre pas la demande d'autorisation du téléphone, enregistre seulement si elle est déjà accordée */
+    static async initialize(userId: string, { ask = true }: { ask?: boolean } = {}) {
         const platform = Capacitor.getPlatform();
         console.log("[PushNotifications] initialize() called — platform:", platform, "userId:", userId, "isInitialized:", this.isInitialized);
 
@@ -24,7 +25,7 @@ export class PushNotificationsService {
         try {
             // 1. Demander la permission (Android 13+ et iOS)
             console.log("[PushNotifications] Requesting permissions...");
-            const permission = await PushNotifications.requestPermissions();
+            const permission = ask ? await PushNotifications.requestPermissions() : await PushNotifications.checkPermissions();
             console.log("[PushNotifications] Permission result:", permission.receive);
 
             if (permission.receive === "granted") {
@@ -109,14 +110,22 @@ export class PushNotificationsService {
         // Écouter les notifications reçues (quand l'app est ouverte)
         PushNotifications.addListener("pushNotificationReceived", (notification) => {
             console.log("[PushNotifications] Notification reçue:", notification);
+            // L'app est ouverte : ses données se mettent à jour toutes seules
+            window.dispatchEvent(new CustomEvent("pj-open", { detail: null, cancelable: true }));
         });
 
         // Écouter l'action de clic sur la notification
         PushNotifications.addListener("pushNotificationActionPerformed", (notification) => {
             console.log("[PushNotifications] Action effectuée:", notification.actionId, notification.notification);
 
-            const data = notification.notification.data;
-            if (!data) return;
+            const raw = notification.notification.data;
+            if (!raw) return;
+            // Sur iPhone, les données peuvent arriver dans une enveloppe « data », parfois sous forme de texte
+            let inner = raw.data;
+            if (typeof inner === "string") {
+                try { inner = JSON.parse(inner); } catch { inner = null; }
+            }
+            const data = { ...(inner && typeof inner === "object" ? inner : {}), ...raw };
 
             // Track click for analytics (fire-and-forget)
             if (data.notification_id) {
@@ -125,6 +134,13 @@ export class PushNotificationsService {
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ notificationId: data.notification_id }),
                 }).catch(() => {});
+            }
+
+            // Les notifications actuelles disent elles-mêmes quel écran ouvrir
+            if (typeof data.path === "string" && data.path.startsWith("/") && !data.path.startsWith("//")) {
+                const handled = !window.dispatchEvent(new CustomEvent("pj-open", { detail: data.path, cancelable: true }));
+                if (!handled) window.location.href = data.path;
+                return;
             }
 
             const type = data.type || "";

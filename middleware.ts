@@ -540,7 +540,7 @@ export async function middleware(req: NextRequest) {
     }
 
     if (perfContext) {
-      const { is_admin, club_id, is_suspended, trial_end, sub_status } = perfContext;
+      const { is_admin, is_club_admin, is_suspended, trial_end, sub_status } = perfContext;
 
       // Admin logic
       if (normalizedPathname.startsWith('/admin') && !is_admin) {
@@ -556,8 +556,8 @@ export async function middleware(req: NextRequest) {
         return NextResponse.redirect(new URL("/home", req.url));
       }
 
-      // Club Suspension check
-      if (!is_admin) {
+      // Club suspendu ou essai terminé : seuls ses administrateurs sont bloqués, jamais ses joueurs
+      if (!is_admin && is_club_admin) {
         if (is_suspended && !normalizedPathname.startsWith('/player/club-suspended')) {
           return NextResponse.redirect(new URL("/player/club-suspended", req.url));
         }
