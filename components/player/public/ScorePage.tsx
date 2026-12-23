@@ -23,6 +23,8 @@ export function ScorePage({ initial, token, me, fonts }: { initial: MatchCard; t
   const name = (p: MatchPlayer) => shortName(p, match.players);
   const team = (n: 1 | 2) => listNames(match.players.filter((p) => p.team === n).map(name));
   const view = viewMatch(match, who ?? author.key)!;
+  // Un joueur inscrit confirme lui-même : son coéquipier sans compte peut seulement signaler une erreur
+  const account = who?.startsWith("g:") ? [view.me, view.mate].find((p) => p?.key.startsWith("u:")) ?? null : null;
   const chosen = who ? match.players.find((p) => p.key === who) ?? null : null;
 
   const run = async (label: string, job: () => ReturnType<typeof api<{ match?: MatchCard; moved?: number }>>) => {
@@ -71,7 +73,7 @@ export function ScorePage({ initial, token, me, fonts }: { initial: MatchCard; t
 
       {!done && who && view.toConfirm && (
         <div className="pj-stack">
-          <Button tone="ball" wide busy={busy === "yes"} disabled={!!busy} onClick={() => answer(true)}><Check size={20} strokeWidth={3} /> C&apos;est bien ça</Button>
+          {account ? <p className="pj-help is-center">C&apos;est à {name(account)} de confirmer, depuis l&apos;app.</p> : <Button tone="ball" wide busy={busy === "yes"} disabled={!!busy} onClick={() => answer(true)}><Check size={20} strokeWidth={3} /> C&apos;est bien ça</Button>}
           <Button tone="soft" wide busy={busy === "no"} disabled={!!busy} onClick={() => answer(false)}>Non, ce n&apos;est pas le bon score</Button>
           {!inMatch && <button type="button" className="pj-link is-center" onClick={() => setWho(null)}>Je ne suis pas {chosen?.firstName}</button>}
         </div>

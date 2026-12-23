@@ -193,16 +193,17 @@ export async function activatePurchase(userId: string, platform: Platform, recei
     throw new PlayerError("Le store n'a pas reconnu cet achat.");
   }
 
-  // Sans la clé Google, un jeton d'achat Android reste une preuve correcte : le téléphone ne le donne que pour un abonnement en cours
-  const trusted = intent === "purchase" || (intent === "restore" && platform === "android");
   if (verdict.state === "unconfigured") {
     logger.error("[premium] clé du store absente sur le serveur : achats impossibles à vérifier", { userId, platform, intent });
-    if (!trusted) return { premium: await playerIsPremium(userId), pending: true };
-    // iPhone : le mois payé. Android : 7 jours, prolongés à chaque ouverture tant que l'abonnement court
-    const until = new Date(Date.now() + (platform === "apple" ? 31 : 7) * DAY);
-    await remember(userId, platform, platform === "android" ? androidId(receipt) : `sans-cle:${userId}`, receipt, until);
-    await grant(userId, platform, until);
-    return { premium: true, pending: true };
+    if (intent !== "purchase") return { premium: await playerIsPremium(userId), pending: true };
+    // Rien ne prouve l'achat : un mois d'accès, une seule fois par compte, le temps d'ajouter la clé
+    const { data } = await db().from("premium_purchases").select("id").eq("user_id", userId).eq("platform", platform).limit(1);
+    if (!data?.length) {
+      const until = new Date(Date.now() + 31 * DAY);
+      await remember(userId, platform, platform === "android" ? androidId(receipt) : `sans-cle:${userId}`, receipt, until);
+      await grant(userId, platform, until);
+    }
+    return { premium: await playerIsPremium(userId), pending: true };
   }
   if ((verdict.state === "none" || verdict.state === "unknown") && intent === "purchase") {
     // Accès provisoire de 3 jours, une seule fois par compte, le temps que l'achat remonte

@@ -123,6 +123,10 @@ ALTER TABLE public.matches ADD COLUMN IF NOT EXISTS points_awarded BOOLEAN NOT N
 ALTER TABLE public.matches ALTER COLUMN points_awarded SET DEFAULT FALSE;
 UPDATE public.matches SET points_awarded = FALSE WHERE status = 'pending' AND points_awarded;
 
+-- Même garantie pour les points de ligue des clubs.
+ALTER TABLE public.matches ADD COLUMN IF NOT EXISTS league_counted BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE public.matches ALTER COLUMN league_counted SET DEFAULT FALSE;
+
 CREATE OR REPLACE FUNCTION public.award_match_points()
 RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
@@ -252,6 +256,20 @@ RETURNS JSONB LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $
   LEFT JOIN public.profiles p ON p.id = c.uid
   LEFT JOIN public.guest_players g ON g.id = c.gid
 $$;
+
+-- Supprimer son compte doit rester possible après avoir récupéré ses matchs.
+DO $$
+DECLARE c TEXT;
+BEGIN
+  FOR c IN SELECT conname FROM pg_constraint
+           WHERE conrelid = 'public.guest_players'::regclass AND contype = 'f'
+             AND conkey = ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid = 'public.guest_players'::regclass AND attname = 'converted_to_user_id')]
+  LOOP
+    EXECUTE format('ALTER TABLE public.guest_players DROP CONSTRAINT %I', c);
+  END LOOP;
+  ALTER TABLE public.guest_players ADD CONSTRAINT guest_players_converted_to_user_id_fkey
+    FOREIGN KEY (converted_to_user_id) REFERENCES auth.users(id) ON DELETE SET NULL;
+END $$;
 
 -- Un ami invité par son prénom crée son compte : ses matchs, ses points et sa place le suivent.
 CREATE OR REPLACE FUNCTION public.claim_guest(p_guest UUID, p_user UUID)

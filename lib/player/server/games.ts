@@ -155,7 +155,8 @@ export async function leaveGame(token: string, who: { userId: string } | { playe
   const when = fullDateLabel(row.starts_at);
   return {
     later: async () => {
-      if (!wasPlaying) return;
+      // Match déjà commencé : plus personne à remplacer
+      if (!wasPlaying || Date.parse(row.starts_at) < Date.now()) return;
       const promoted = row.game_players.find((p) => p.id === next?.id)?.user_id;
       await push([promoted], { kind: "game", path: `/home?partie=${row.id}`, title: "Une place s'est libérée", message: `Tu joues ${when} !` });
       // Quand c'est l'organisateur qui se retire, tous les autres sont prévenus
@@ -201,6 +202,7 @@ export async function removePlayer(userId: string, id: string, playerId: string)
   return {
     game: toCard({ ...row, game_players: row.game_players.filter((p) => p.id !== playerId) }, userId),
     later: async () => {
+      if (Date.parse(row.starts_at) < Date.now()) return;
       const when = fullDateLabel(row.starts_at);
       await push([target.user_id], { kind: "game", path: "/home", title: "Changement de joueurs", message: `${before.creatorName} ne compte plus sur toi pour le match prévu ${when}.` });
       const promoted = before.players.some((p) => p.id === playerId) ? row.game_players.find((p) => p.id === before.substitutes[0]?.id)?.user_id : null;

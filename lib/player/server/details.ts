@@ -123,8 +123,9 @@ export async function clubRanking(userId: string): Promise<{ club: { name: strin
 export async function joinClub(userId: string, code: string): Promise<{ club: string }> {
   const wanted = code.trim().toUpperCase();
   const pattern = wanted.replace(/[\\%_]/g, "\\$&");
-  const found = must(await db().from("clubs").select("id, name, slug, code_invitation").ilike("code_invitation", pattern).limit(1), "clubs") as { id: string; name: string; slug: string | null }[];
-  const club = found[0];
+  // « * » est un joker pour l'API : on compare donc toujours le code exact ensuite
+  const found = must(await db().from("clubs").select("id, name, slug, code_invitation").ilike("code_invitation", pattern).limit(20), "clubs") as { id: string; name: string; slug: string | null; code_invitation: string }[];
+  const club = found.find((c) => c.code_invitation.trim().toUpperCase() === wanted);
   if (!club) throw new PlayerError("Ce code ne correspond à aucun club.");
   check(await db().from("profiles").update({ club_id: club.id, club_slug: club.slug }).eq("id", userId), "club du joueur");
   check(await db().from("user_clubs").upsert({ user_id: userId, club_id: club.id, role: "principal", joined_at: new Date().toISOString() }, { onConflict: "user_id,club_id" }), "adhésion au club");

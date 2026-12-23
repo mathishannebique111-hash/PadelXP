@@ -120,6 +120,13 @@ const nextConfig: NextConfig = {
         headers: securityHeaders,
       },
       {
+        // Lets iPhones open shared padelxp.eu/p/… links straight in the app (Apple requires JSON)
+        source: '/.well-known/apple-app-site-association',
+        headers: [
+          { key: 'Content-Type', value: 'application/json' },
+        ],
+      },
+      {
         source: '/.well-known/assetlinks.json',
         headers: [
           { key: 'Content-Type', value: 'application/json' },

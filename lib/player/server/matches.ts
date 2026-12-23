@@ -39,22 +39,29 @@ export async function recordMatch(userId: string, input: NewMatch): Promise<{ ma
   if (new Set(everyone).size !== 4) throw new PlayerError("Il faut quatre joueurs différents.");
 
   // Deux joueurs notent souvent la même partie : on renvoie vers le score déjà saisi
+  const playedAt = await playedAtOf(userId, input.gameId);
   const recent = must(await db().rpc("player_matches", { p_user: userId, p_limit: 5 }), "matchs récents") as MatchCard[];
   const twin = recent.find((m) => {
-    if (m.status === "rejected" || Date.now() - Date.parse(m.playedAt) > 12 * 3_600_000) return false;
+    if (m.status === "rejected" || Math.abs(Date.parse(playedAt) - Date.parse(m.playedAt)) > 12 * 3_600_000) return false;
     const team = m.players.find((p) => p.key === `u:${userId}`)?.team ?? 1;
-    const others = m.players.filter((p) => p.key.startsWith("u:")).every((p) => everyone.includes(p.key));
-    return others && scoreFor(m.score, team) === scoreFor(result.details, 1);
+    // Noté par quelqu'un d'autre, un ami sans compte peut y figurer sous une autre fiche : on compare alors les inscrits
+    const compared = m.createdBy === userId ? m.players : m.players.filter((p) => p.key.startsWith("u:"));
+    return compared.every((p) => everyone.includes(p.key)) && scoreFor(m.score, team) === scoreFor(result.details, 1);
   });
   if (twin) throw new PlayerError("Ce score a déjà été noté. Tu le trouveras dans tes derniers matchs.");
 
+  const { data: owner } = await db().from("profiles").select("club_id").eq("id", userId).maybeSingle();
+  const clubId = (owner as { club_id: string | null } | null)?.club_id ?? null;
   const [team1, team2] = [randomUUID(), randomUUID()];
   const created = must(
     await db().from("matches").insert({
       team1_id: team1, team2_id: team2, winner_team_id: result.winner === "us" ? team1 : team2,
       score_team1: result.us, score_team2: result.them, score_details: result.details,
       decided_by_tiebreak: input.sets.some((s) => s.superTieBreak), status: "pending",
-      played_at: new Date().toISOString(), share_token: newToken(), created_by: userId,
+      played_at: playedAt, share_token: newToken(), created_by: userId,
+      // Le tableau de bord d'un club retrouve ses matchs par ces deux colonnes
+      location_club_id: clubId, is_registered_club: true,
+      league_id: await sharedLeague([userId, mate.userId, ...opponents.map((o) => o.userId)]),
     }).select("id").single(),
     "enregistrement du match",
   ) as { id: string };
@@ -94,6 +101,47 @@ export async function recordMatch(userId: string, input: NewMatch): Promise<{ ma
   };
 }
 
+/** Heure du match prévu, pour un score noté le lendemain ; sinon maintenant */
+async function playedAtOf(userId: string, gameId?: string | null): Promise<string> {
+  const now = new Date();
+  if (!gameId || !(await myGameIds(userId)).includes(gameId)) return now.toISOString();
+  const { data } = await db().from("games").select("starts_at").eq("id", gameId).maybeSingle();
+  const start = Date.parse((data as { starts_at: string } | null)?.starts_at ?? "");
+  return start < now.getTime() ? new Date(start).toISOString() : now.toISOString();
+}
+
+/** Ligue de club en cours, quand les quatre joueurs en font partie (et de la même division s'il y en a) */
+async function sharedLeague(ids: (string | null)[]): Promise<string | null> {
+  if (!ids.every(Boolean)) return null;
+  const { data, error } = await db().from("league_players").select("league_id, player_id, division, leagues(status, ends_at, format)").in("player_id", ids);
+  if (error) {
+    logger.warn("[joueur] ligue du match", { error: error.message });
+    return null;
+  }
+  const rows = (data ?? []) as unknown as { league_id: string; division: number | null; leagues: { status: string; ends_at: string | null; format: string | null } | null }[];
+  for (const id of new Set(rows.map((r) => r.league_id))) {
+    const members = rows.filter((r) => r.league_id === id);
+    const league = members[0].leagues;
+    const open = league?.status === "active" && (!league.ends_at || Date.parse(league.ends_at) > Date.now());
+    if (open && members.length === 4 && (league.format !== "divisions" || new Set(members.map((m) => m.division)).size === 1)) return id;
+  }
+  return null;
+}
+
+/** Points de ligue, une seule fois par match même si deux adversaires confirment en même temps */
+async function countForLeague(matchId: string) {
+  try {
+    const { data } = await db().from("matches").update({ league_counted: true }).eq("id", matchId).eq("league_counted", false).not("league_id", "is", null)
+      .select("league_id, winner_team_id, team1_id, team2_id, match_participants(user_id, team, player_type)").maybeSingle();
+    if (!data) return;
+    const m = data as { league_id: string; winner_team_id: string; team1_id: string; team2_id: string; match_participants: { user_id: string; team: number; player_type: string }[] };
+    const { processLeagueMatchStats } = await import("@/lib/utils/league-match-utils");
+    await processLeagueMatchStats(db(), matchId, m.league_id, m.match_participants, m.winner_team_id, m);
+  } catch (error) {
+    logger.error("[joueur] points de ligue", { matchId, error: (error as Error).message });
+  }
+}
+
 async function myGameIds(userId: string): Promise<string[]> {
   const { data } = await db().from("game_players").select("game_id").eq("user_id", userId);
   return ((data ?? []) as { game_id: string }[]).map((g) => g.game_id);
@@ -108,6 +156,10 @@ export async function answerMatch(matchId: string, playerKey: string, ok: boolea
   const player = match.players.find((p) => p.key === playerKey);
   if (!player) throw new PlayerError("Tu ne fais pas partie de ce match.");
   if (match.players.some((p) => p.team === player.team && p.answer === true)) throw new PlayerError("C'est à vos adversaires de confirmer.");
+
+  // Un prénom ne suffit pas à valider une défaite pour un joueur inscrit : c'est à lui de le faire
+  const account = match.players.find((p) => p.team === player.team && p.key.startsWith("u:"));
+  if (ok && account && !playerKey.startsWith("u:")) throw new PlayerError(`C'est à ${account.firstName} de confirmer, depuis l'app.`);
 
   const id = playerKey.slice(2);
   const who = playerKey.startsWith("u:") ? { user_id: id } : { guest_player_id: id };
@@ -138,6 +190,7 @@ async function afterConfirmed(match: MatchCard, by: string | null) {
       message: `${by} a confirmé votre match. Ton classement a bougé.`,
     });
   }
+  await countForLeague(match.id);
   await Promise.all(registered.map((id) => offerTrial(id)));
 }
 
@@ -164,7 +217,9 @@ async function removeMatch(id: string): Promise<void> {
 export async function autoConfirm(now = new Date()): Promise<number> {
   const limit = new Date(now.getTime() - AUTO_CONFIRM_HOURS * 3_600_000).toISOString();
   const rows = must(
-    await db().from("matches").select("id").eq("status", "pending").not("share_token", "is", null).lt("created_at", limit).limit(200),
+    await db().from("matches").select("id").eq("status", "pending").not("share_token", "is", null).lt("created_at", limit)
+      // Les scores entre amis sans compte restent en attente : au-delà de 10 jours, on ne les relit plus
+      .gt("created_at", new Date(now.getTime() - 10 * 86_400_000).toISOString()).order("created_at").limit(1000),
     "scores en attente",
   ) as { id: string }[];
   let done = 0;

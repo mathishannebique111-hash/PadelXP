@@ -24,7 +24,7 @@ export function RankingTab() {
 
   return (
     <>
-      <Header title={view === "club" && snap.me.clubName ? snap.me.clubName : title} eyebrow={`Classement ${ofMonth(month)}`}>
+      <Header title={view === "club" && snap.me.clubName ? snap.me.clubName : title} eyebrow={view === "club" ? "Classement du club" : `Classement ${ofMonth(month)}`}>
         {view === "bande" && gapLine(snap.circle, snap.me.key) && <p className="pj-head-note">{gapLine(snap.circle, snap.me.key)}</p>}
         {hasClub && <Segmented value={view} onChange={setView} label="Classement affiché" options={[{ value: "bande", label: "Ma bande" }, { value: "club", label: "Mon club" }]} />}
       </Header>

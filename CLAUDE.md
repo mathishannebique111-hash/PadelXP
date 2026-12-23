@@ -31,9 +31,10 @@ PadelXP is a **Next.js 15 App Router** full-stack app for managing padel clubs, 
 
 ### Key Directories
 
-- `app/` — App Router. Three main user surfaces:
-  - `app/(auth)/` — Login/signup/password reset
-  - `app/(protected)/` — Player-facing pages (home, matches, leaderboard, badges)
+- `app/` — App Router. Main user surfaces:
+  - `app/(joueur)/home` — The player app: one page, three tabs (see **Player app** below)
+  - `app/p/partie`, `app/p/score`, `app/p/situation` — Shared links, usable without an account
+  - `app/(protected)/` — Pages run by clubs (booking, tournaments, contact) plus the old player pages, kept but redirected in `next.config.ts`
   - `app/dashboard/` — Club admin dashboard
   - `app/admin/` — Global admin panel
   - `app/api/` — 55+ REST API routes organized by domain
@@ -50,6 +51,16 @@ PadelXP is a **Next.js 15 App Router** full-stack app for managing padel clubs, 
 - `contexts/` — React contexts (PopupQueueContext, ChallengeContext)
 - `types/` — TypeScript type definitions; generated DB types at `lib/types_db.ts`
 
+### Player app
+
+- UI in `components/player/` (one stylesheet, `player.css`, every class prefixed `pj-`), rules in `lib/player/` (pure, tested in `__tests__/lib/player`), server code in `lib/player/server/`.
+- `/home` loads one snapshot (`loadSnapshot`) and refreshes it through `/api/app/snapshot`; secondary screens are sheets (`components/player/store.tsx`) and can be opened by URL (`lib/player/links.ts`).
+- Private routes live in `/api/app/*` (`playerRoute`), link-based ones in `/api/public/*` (`publicRoute`). Both write with the service role, so each function checks the player's rights itself.
+- A score counts only once an opponent has confirmed it. Points are awarded by the `award_match_points` database trigger: never add points from application code.
+- Premium access is granted only by `lib/player/server/premium.ts` and the Stripe webhook.
+- Player reminders all go through `lib/player/server/daily.ts` (cron `player-daily`), one per player per day at most.
+- To add a daily situation, append it to `lib/player/situations.ts` (never change existing ids).
+
 ### Routing & Middleware
 
 `middleware.ts` handles:
@@ -58,6 +69,7 @@ PadelXP is a **Next.js 15 App Router** full-stack app for managing padel clubs, 
 - White-label subdomain extraction (determines which club's branding to apply)
 - Capacitor app detection via user-agent
 - Route protection: players blocked from dashboard, admins blocked from player routes
+- Suspended or expired clubs: only their administrators are blocked, never their players
 - Performance context caching in cookies (2-min TTL)
 
 ### White-Label / Multi-Club
