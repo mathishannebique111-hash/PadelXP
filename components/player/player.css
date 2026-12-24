@@ -568,7 +568,7 @@ section > .pj-sub:first-child { margin-top: 0; }
 }
 
 /* ------------------------------------------------------------ Pages ouvertes depuis un lien partagé */
-.pj-brand { font: 700 22px/1 var(--pj-title); }
+.pj .pj-brand { font: 700 22px/1 var(--pj-title); }
 .pj.is-page .pj-body { gap: 20px; padding-bottom: calc(40px + var(--safe-bottom)); }
 .pj .pj-error { padding: 13px 16px; border-radius: 14px; background: var(--lost-soft); color: #982c26; font-weight: 600; }
 .pj-match-top.is-neutral { background: var(--soft); color: var(--ink); }

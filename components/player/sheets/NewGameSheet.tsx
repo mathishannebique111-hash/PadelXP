@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { SHOW_CLUBS } from "@/lib/player/features";
 import { addDays, parisHour, parisTime, parisDay, shortName } from "@/lib/player/rules";
 import type { GameCard } from "@/lib/player/types";
 import { api } from "../api";
@@ -34,7 +35,7 @@ export function NewGameSheet({ state, onClose, closing, nested }: { state: Extra
   const strip = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setPlaces([...new Set([...savedPlaces(), ...(snap.me.clubName ? [snap.me.clubName] : [])])]);
+    setPlaces([...new Set([...savedPlaces(), ...(SHOW_CLUBS && snap.me.clubName ? [snap.me.clubName] : [])])]);
   }, [snap.me.clubName]);
 
   // On joue surtout le soir : la liste s'ouvre sur 18 h, ou sur l'heure déjà choisie

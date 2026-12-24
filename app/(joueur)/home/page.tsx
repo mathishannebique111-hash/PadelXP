@@ -6,6 +6,7 @@ import { PlayerApp } from "@/components/player/PlayerApp";
 import { Unavailable } from "@/components/player/Unavailable";
 import { extractSubdomain, getClubBranding, getContrastColor } from "@/lib/club-branding";
 import { logger } from "@/lib/logger";
+import { SHOW_CLUBS } from "@/lib/player/features";
 import { targetFrom } from "@/lib/player/links";
 import { db } from "@/lib/player/server/context";
 import { loadSnapshot } from "@/lib/player/server/snapshot";
@@ -38,6 +39,6 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   if (!snapshot) return <Unavailable fonts={playerFonts} />;
 
   // Couleur du club, seulement si le texte blanc y reste lisible
-  const court = branding.id && getContrastColor(branding.primary_color) === "#ffffff" ? branding.primary_color : undefined;
+  const court = SHOW_CLUBS && branding.id && getContrastColor(branding.primary_color) === "#ffffff" ? branding.primary_color : undefined;
   return <PlayerApp snapshot={snapshot} tab={tab} sheet={sheet} canBook={!!branding.enabled_features.reservations} fonts={playerFonts} court={court} />;
 }

@@ -2,6 +2,7 @@
 
 import { ChevronLeft, ChevronRight, Gift } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { SHOW_CLUBS } from "@/lib/player/features";
 import { claimMessage, gapLine, monthRange, ofMonth, rankingMessage, rankOf, shortName, whatsappUrl } from "@/lib/player/rules";
 import type { ClubRow, ClubSeason } from "@/lib/player/server/details";
 import type { CircleRow } from "@/lib/player/types";
@@ -16,7 +17,7 @@ const MAX_MONTHS_BACK = -11;
 export function RankingTab() {
   const { snap } = usePlayer();
   const [view, setView] = useState<"bande" | "club">("bande");
-  const hasClub = !!snap.me.clubId;
+  const hasClub = SHOW_CLUBS && !!snap.me.clubId;
   const rank = rankOf(snap.circle, snap.me.key);
   const month = monthRange(snap.today).label;
 
@@ -30,7 +31,7 @@ export function RankingTab() {
       </Header>
       <div className="pj-body">
         {view === "bande" ? <Circle /> : <ClubBoard />}
-        {!hasClub && <JoinClub />}
+        {SHOW_CLUBS && !hasClub && <JoinClub />}
       </div>
     </>
   );

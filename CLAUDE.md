@@ -59,6 +59,7 @@ PadelXP is a **Next.js 15 App Router** full-stack app for managing padel clubs, 
 - A score counts only once an opponent has confirmed it. Points are awarded by the `award_match_points` database trigger: never add points from application code.
 - Premium access is granted only by `lib/player/server/premium.ts` and the Stripe webhook.
 - Player reminders all go through `lib/player/server/daily.ts` (cron `player-daily`), one per player per day at most.
+- Clubs are hidden from the player app for now: `SHOW_CLUBS` in `lib/player/features.ts` brings back the club ranking, the invitation code and the club colour. The club dashboard still receives its members' matches.
 - To add a daily situation, append it to `lib/player/situations.ts` (never change existing ids).
 
 ### Routing & Middleware
